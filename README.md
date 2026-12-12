@@ -16,7 +16,7 @@ see kcal and protein left, cook from recipes with live macros, and track a weekl
 ## Install with Obtainium
 
 1. Install [Obtainium](https://github.com/ImranR98/Obtainium).
-2. **Add app** → paste this repository's URL: `https://github.com/ck-lithium/tally` → **Add**.
+2. **Add app** → paste this repository's URL: `https://github.com/ck-lithium/Tally` → **Add**.
 3. Obtainium installs the latest release and shows an update whenever a new one is published.
    Updates install over the old version and keep all data.
 

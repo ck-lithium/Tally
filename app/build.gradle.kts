@@ -56,7 +56,7 @@ android {
         versionCode = appVersionCode
         versionName = appVersionName
         // Repository that "Update food data" downloads foods.json from (latest release asset).
-        buildConfigField("String", "FOOD_DATA_URL", "\"https://github.com/${providers.gradleProperty("tally.repo").getOrElse("ck-lithium/tally")}/releases/latest/download/foods.json\"")
+        buildConfigField("String", "FOOD_DATA_URL", "\"https://github.com/${providers.gradleProperty("tally.repo").getOrElse("ck-lithium/Tally")}/releases/latest/download/foods.json\"")
     }
 
     signingConfigs {
