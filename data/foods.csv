@@ -1,0 +1,73 @@
+# Tally seed foods. Values per 100 g, raw/dry weight unless stated.
+# Approximate values in line with USDA FoodData Central (public domain, CC0): SR Legacy (2018-04) and
+# Foundation Foods (2025-04). Checked row by row on 2026-12-12; rows more than 10% off were corrected.
+# No generic FDC equivalent (kept as typical label values): skyr, light mozzarella, light cheese slice,
+# whey protein, granola, cornflakes, frozen stir-fry veg, frozen peppers and onion mix, herbs and spices.
+# Bump the version whenever a row changes. ids are the slug of the name: renaming a food changes its id.
+# version: 2026-12-12
+category;name;kcal;protein;carbs;fat;aliases;units
+Meat & fish;Chicken breast (raw);120;22.5;0;2.6;chicken|chicken fillet|petto di pollo;
+Meat & fish;Chicken thigh skinless (raw);121;19.7;0;4.1;chicken thigh;
+Meat & fish;Beef mince 5% fat (raw);137;21.4;0;5;lean beef|ground beef|mince;
+Meat & fish;Beef mince 10% fat (raw);176;20;0;10;ground beef 10;
+Meat & fish;Turkey mince (raw);150;18.7;0;8.3;ground turkey;
+Meat & fish;Pork loin (raw);143;21;0;6;pork;
+Meat & fish;Ham (lean sliced);110;18;1.5;3.5;prosciutto cotto;1 slice=15
+Meat & fish;Salmon (raw);208;20;0;13;;
+Meat & fish;Cod (raw);82;18;0;0.7;white fish;
+Meat & fish;Tuna canned in water (drained);116;25.5;0;0.8;tuna;1 can=112
+Eggs & dairy;Egg (whole);143;12.6;0.7;9.5;eggs;1 egg=50
+Eggs & dairy;Egg whites (liquid);52;10.9;0.7;0.2;egg white;
+Eggs & dairy;Milk skimmed;34;3.4;5;0.1;skim milk;1 glass=250
+Eggs & dairy;Milk semi-skimmed;46;3.4;4.8;1.7;milk|semi skimmed;1 glass=250
+Eggs & dairy;Greek yogurt 0%;59;10.3;3.6;0.4;yoghurt|yogurt;1 pot=150
+Eggs & dairy;Skyr plain;63;11;4;0.2;skyr;1 pot=150
+Eggs & dairy;Cottage cheese low fat;72;12.4;2.7;1;cottage;
+Eggs & dairy;Mozzarella light;165;19;1;9.5;mozzarella;1 ball=125
+Eggs & dairy;Parmesan;392;35.8;3.2;25.8;parmigiano|grana;1 tbsp grated=5
+Eggs & dairy;Feta;264;14;4;21;;
+Eggs & dairy;Cheese slice light;220;20;6;13;cheese slice;1 slice=20
+Protein;Whey protein powder;400;78;8;6;protein powder|whey|scoop;1 scoop=30
+Carbs;Oats (dry);379;13.2;67.7;6.5;porridge oats|rolled oats|avena;
+Carbs;Rice white/basmati (dry);360;7;79;0.6;rice|basmati|jasmine;
+Carbs;Pasta (dry);371;13;75;1.5;spaghetti|penne|pasta;
+Carbs;Bread wholegrain;247;13;41;3.4;bread|toast;1 slice=35
+Carbs;Tortilla wrap (wheat);310;8.5;52;7.5;wrap|tortilla;1 large wrap=60|1 small tortilla=30
+Carbs;Potato (raw);77;2;17;0.1;potatoes;
+Carbs;Sweet potato (raw);86;1.6;20;0.1;;
+Carbs;Cornflakes;357;7.5;84;0.4;;
+Carbs;Granola;450;10;64;17;;
+Legumes;Black beans canned (drained);118;6.9;19.8;1.3;beans|kidney beans;1 can drained=240
+Legumes;Lentils (dry);352;24.6;63;1.1;;
+Fruit;Banana;89;1.1;22.8;0.3;;1 banana=120
+Fruit;Apple;52;0.3;13.8;0.2;;1 apple=180
+Fruit;Berries mixed (frozen);50;0.8;11;0.3;blueberries|raspberries|frutti di bosco;
+Vegetables;Spinach;23;2.9;3.6;0.4;;
+Vegetables;Bell pepper;31;1;6;0.3;pepper|peperone;1 pepper=150
+Vegetables;Onion;40;1.1;9.3;0.1;;1 onion=110
+Vegetables;Tomato;18;0.9;3.9;0.2;;1 tomato=120
+Vegetables;Broccoli;34;2.8;6.6;0.4;;
+Vegetables;Mushrooms;22;3.1;3.3;0.3;;
+Vegetables;Courgette;17;1.2;3.1;0.3;zucchini;
+Vegetables;Lettuce;15;1.4;2.9;0.2;cos|romaine|salad;
+Vegetables;Stir-fry vegetables (frozen);35;2;6;0.3;stir fry veg;
+Vegetables;Peppers and onion mix (frozen);30;1;6;0.2;fajita veg;
+Sauces;Passata;41;1.6;8;0.3;tomato sauce|chopped tomatoes;
+Sauces;Salsa;36;1.5;7;0.2;;
+Sauces;Soy sauce;53;8;4.9;0.6;;1 tbsp=15
+Sauces;Ketchup;101;1;25;0.1;;1 tbsp=15
+Sauces;Mayonnaise light;238;0.4;9.2;22.2;light mayo;1 tbsp=15
+Sauces;Mustard;66;4;5.8;4;;1 tsp=5
+Sauces;Sriracha;93;1.9;19;0.9;hot sauce;1 tsp=5
+Sauces;Pickles;11;0.3;2.3;0.2;gherkins;
+Sweet;Honey;304;0.3;82.4;0;;1 tsp=7
+Sweet;Dark chocolate 70-85%;598;7.8;45.9;42.6;chocolate;1 square=10
+Sweet;Cocoa powder;228;19.6;57.9;13.7;cacao;1 tsp=5
+Fats;Olive oil;884;0;0;100;oil;1 tbsp=14|1 tsp=5
+Fats;Butter;717;0.9;0.1;81;;
+Fats;Almonds;579;21.2;21.6;49.9;nuts;
+Fats;Peanut butter;597;22.5;22.3;51.1;;1 tbsp=16
+Other;Cornflour;381;0.3;91;0.1;cornstarch;1 tsp=3
+Other;Taco seasoning;322;4.5;58;0;fajita seasoning;1 tbsp=8
+Other;Garlic;149;6.4;33;0.5;;1 clove=4
+Other;Herbs and spices;0;0;0;0;salt|pepper|paprika|oregano;
