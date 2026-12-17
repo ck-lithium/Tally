@@ -107,6 +107,14 @@ fun SettingsScreen() {
             Section("Daily targets")
             TargetsEditor(settings) { t, auto -> scope.launch { c.settings.setTargets(t, auto) } }
 
+            Section("Fits my day")
+            BudgetSettings(
+                settings,
+                onTolerance = { scope.launch { c.settings.setToleranceKcal(it) } },
+                onDim = { scope.launch { c.settings.setDimOver(it) } },
+                onReserve = { scope.launch { c.settings.setReservePlans(it) } },
+            )
+
             Section("Meal names")
             Slot.entries.forEach { slot ->
                 var name by remember(slot) { mutableStateOf(settings.slotName(slot)) }
@@ -254,6 +262,52 @@ private fun Section(title: String) {
     Spacer(Modifier.height(8.dp))
     HorizontalDivider()
     Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp).semantics { heading() })
+}
+
+@Composable
+private fun BudgetSettings(settings: AppSettings, onTolerance: (Double?) -> Unit, onDim: (Boolean) -> Unit, onReserve: (Boolean) -> Unit) {
+    val default = MacroMath.tolerance(settings.effectiveTargets.kcal)
+    var text by remember { mutableStateOf(settings.tolerance.toFieldText()) }
+    LaunchedEffect(settings.toleranceKcal, default) {
+        if (settings.toleranceKcal == null) text = default.toFieldText()
+    }
+    Text(
+        "The add sheet and plan picker show which foods and recipes fit what is left of the day. " +
+            "Up to the tolerance over counts as Tight; more than that as Over.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        NumberField(
+            text,
+            { t ->
+                text = t
+                parseDecimal(t)?.let { v -> onTolerance(if (MacroMath.nearlyEqual(v, default)) null else v) }
+            },
+            "Over-budget tolerance",
+            Modifier.weight(1f),
+            suffix = "kcal",
+            decimals = false,
+        )
+        if (settings.toleranceKcal != null) {
+            TextButton(onClick = { onTolerance(null); text = default.toFieldText() }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Use 5 %") }
+        }
+    }
+    Text(
+        if (settings.toleranceKcal == null) "Default: 5 % of your kcal target." else "Default would be ${default.toFieldText()} kcal (5 % of your kcal target).",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    SwitchRow("Dim items that don't fit", settings.dimOver, onDim)
+    SwitchRow("Count planned meals as reserved", settings.reservePlans, onReserve)
+}
+
+@Composable
+private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
 }
 
 @Composable

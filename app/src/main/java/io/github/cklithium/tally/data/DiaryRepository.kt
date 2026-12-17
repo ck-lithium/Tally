@@ -1,6 +1,7 @@
 package io.github.cklithium.tally.data
 
 import androidx.room.withTransaction
+import io.github.cklithium.tally.data.db.BatchCook
 import io.github.cklithium.tally.data.db.LogEntry
 import io.github.cklithium.tally.data.db.PlanItem
 import io.github.cklithium.tally.data.db.TallyDatabase
@@ -8,19 +9,30 @@ import io.github.cklithium.tally.data.db.WeekTemplate
 import io.github.cklithium.tally.domain.Kind
 import io.github.cklithium.tally.domain.Macros
 import io.github.cklithium.tally.domain.Slot
+import io.github.cklithium.tally.domain.TemplateItem
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.util.UUID
 
-/** Food log and meal plan. */
+/** One day's log and plan. */
+data class DayData(val date: LocalDate, val log: List<LogEntry>, val plan: List<PlanItem>)
+
+/** Food log, meal plan and cooked batches. */
 class DiaryRepository(private val db: TallyDatabase) {
     private val log = db.log()
     private val plan = db.plan()
+    private val batches = db.batches()
 
     fun logForDay(date: LocalDate): Flow<List<LogEntry>> = log.observeDay(date.toString())
     fun logForRange(from: LocalDate, to: LocalDate) = log.observeRange(from.toString(), to.toString())
     fun planForDay(date: LocalDate): Flow<List<PlanItem>> = plan.observeDay(date.toString())
+    fun planForRange(from: LocalDate, to: LocalDate): Flow<List<PlanItem>> = plan.observeRange(from.toString(), to.toString())
+    fun day(date: LocalDate): Flow<DayData> = combine(logForDay(date), planForDay(date)) { l, p -> DayData(date, l, p) }
+    suspend fun logRange(from: LocalDate, to: LocalDate): List<LogEntry> = log.getRange(from.toString(), to.toString())
+    suspend fun planRange(from: LocalDate, to: LocalDate): List<PlanItem> = plan.getRange(from.toString(), to.toString())
+    fun batchesForRange(from: LocalDate, to: LocalDate): Flow<List<BatchCook>> = batches.observeRange(from.toString(), to.toString())
     fun loggedDates(from: LocalDate, to: LocalDate) = log.observeDates(from.toString(), to.toString())
     fun plannedDates(from: LocalDate, to: LocalDate) = plan.observeDates(from.toString(), to.toString())
     fun recentLogs(limit: Int = 400) = log.observeRecent(limit)
@@ -71,6 +83,23 @@ class DiaryRepository(private val db: TallyDatabase) {
 
     suspend fun deletePlan(id: String) = plan.delete(id)
     suspend fun restorePlan(item: PlanItem) = plan.upsert(item)
+    suspend fun updatePlan(item: PlanItem) = plan.upsert(item)
+    suspend fun setPinned(id: String, pinned: Boolean) = plan.setPinned(id, pinned)
+
+    /** Remove [remove] and add [add] in one go (applying a suggested day; Undo swaps the two lists). */
+    suspend fun replacePlans(remove: List<PlanItem>, add: List<PlanItem>) = db.withTransaction {
+        if (remove.isNotEmpty()) plan.deleteIds(remove.map { it.id })
+        if (add.isNotEmpty()) plan.upsertAll(add)
+    }
+
+    fun newPlanItem(date: LocalDate, slot: Slot, kind: Kind, refId: String, portions: Double?, grams: Double?, createdAt: Long = System.currentTimeMillis()) =
+        PlanItem(UUID.randomUUID().toString(), date.toString(), slot, kind, refId, portions, grams, createdAt)
+
+    /** Record a cooked batch of [portions] boxes. */
+    suspend fun addBatch(recipeId: String, date: LocalDate, portions: Int): BatchCook =
+        BatchCook(UUID.randomUUID().toString(), recipeId, date.toString(), portions, System.currentTimeMillis()).also { batches.upsert(it) }
+
+    suspend fun deleteBatch(id: String) = batches.delete(id)
 
     /** Clear the plan of a day. Meals already ticked stay logged. */
     suspend fun clearPlan(date: LocalDate) = plan.deleteDay(date.toString())
@@ -99,20 +128,49 @@ class DiaryRepository(private val db: TallyDatabase) {
     suspend fun applyTemplate(templateId: String, anyDay: LocalDate): Int = db.withTransaction {
         val t = db.templates().get(templateId) ?: return@withTransaction 0
         val monday = anyDay.with(DayOfWeek.MONDAY)
-        var n = 0
+        val existing = plan.getRange(monday.toString(), monday.plusDays(6).toString())
         val now = System.currentTimeMillis()
-        t.items.groupBy { it.dayOfWeek }.forEach { (dow, items) ->
-            val date = monday.plusDays((dow - 1).toLong())
-            val existing = plan.getDay(date.toString()).map { Triple(it.slot, it.kind, it.refId) }.toMutableSet()
+        var n = 0
+        templateAdditions(t.items, monday, existing).forEach { (date, items) ->
             items.forEach { i ->
-                if (existing.add(Triple(i.slot, i.kind, i.refId))) {
-                    plan.upsert(PlanItem(UUID.randomUUID().toString(), date.toString(), i.slot, i.kind, i.refId, i.portions, i.grams, now + n))
-                    n++
-                }
+                plan.upsert(PlanItem(UUID.randomUUID().toString(), date.toString(), i.slot, i.kind, i.refId, i.portions, i.grams, now + n))
+                n++
             }
         }
         n
     }
 
+    /** Template items applying [templateId] would add to the week of [anyDay], and that week's log and plan. */
+    suspend fun templatePreview(templateId: String, anyDay: LocalDate): TemplatePreviewData? {
+        val t = db.templates().get(templateId) ?: return null
+        val monday = anyDay.with(DayOfWeek.MONDAY)
+        val sunday = monday.plusDays(6)
+        val existing = plan.getRange(monday.toString(), sunday.toString())
+        return TemplatePreviewData(t.name, monday, templateAdditions(t.items, monday, existing), existing, log.getRange(monday.toString(), sunday.toString()))
+    }
+
+    data class TemplatePreviewData(
+        val name: String,
+        val monday: LocalDate,
+        val additions: Map<LocalDate, List<TemplateItem>>,
+        val plan: List<PlanItem>,
+        val log: List<LogEntry>,
+    )
+
     private data class Plain(val slot: Slot, val kind: Kind, val refId: String, val portions: Double?, val grams: Double?)
+
+    companion object {
+        /**
+         * Template items to add per date of the week starting [monday]: an item is skipped when the
+         * same food or recipe is already planned in that slot on that day.
+         */
+        fun templateAdditions(items: List<TemplateItem>, monday: LocalDate, existing: List<PlanItem>): Map<LocalDate, List<TemplateItem>> {
+            val byDate = existing.groupBy { it.date }
+            return items.groupBy { it.dayOfWeek }.toSortedMap().map { (dow, dayItems) ->
+                val date = monday.plusDays((dow - 1).toLong())
+                val seen = byDate[date.toString()].orEmpty().map { Triple(it.slot, it.kind, it.refId) }.toMutableSet()
+                date to dayItems.filter { seen.add(Triple(it.slot, it.kind, it.refId)) }
+            }.toMap()
+        }
+    }
 }

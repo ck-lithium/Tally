@@ -14,10 +14,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -40,7 +42,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 
-/** Month calendar: filled dot = food logged, ring = meals planned only, today highlighted. */
+/** Month calendar: filled dot = food logged, ring = meals planned only, warning = plan over target, today highlighted. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CalendarSheet(
@@ -93,7 +95,7 @@ fun CalendarSheet(
                             val d = month.atDay(dayNum)
                             DayCell(
                                 d, isToday = d == today, isSelected = d == selected,
-                                logged = d in marks.logged, planned = d in marks.planned,
+                                logged = d in marks.logged, planned = d in marks.planned, over = d in marks.over,
                                 onClick = { onPick(d) }, modifier = Modifier.weight(1f),
                             )
                         }
@@ -106,6 +108,11 @@ fun CalendarSheet(
                 Spacer(Modifier.size(16.dp))
                 Box(Modifier.size(8.dp).border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape))
                 Text(" Planned", style = MaterialTheme.typography.bodySmall)
+                if (marks.over.isNotEmpty()) {
+                    Spacer(Modifier.size(16.dp))
+                    Icon(Icons.Outlined.WarningAmber, null, Modifier.size(12.dp), tint = MaterialTheme.colorScheme.error)
+                    Text(" Over", style = MaterialTheme.typography.bodySmall)
+                }
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = { onPick(today) }) { Text("Today") }
             }
@@ -114,12 +121,13 @@ fun CalendarSheet(
 }
 
 @Composable
-private fun DayCell(d: LocalDate, isToday: Boolean, isSelected: Boolean, logged: Boolean, planned: Boolean, onClick: () -> Unit, modifier: Modifier) {
+private fun DayCell(d: LocalDate, isToday: Boolean, isSelected: Boolean, logged: Boolean, planned: Boolean, over: Boolean, onClick: () -> Unit, modifier: Modifier) {
     val cs = MaterialTheme.colorScheme
     val desc = buildString {
         append(d.format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.UK)))
         if (isToday) append(", today")
         if (logged) append(", food logged") else if (planned) append(", meals planned")
+        if (over) append(", Plan over target")
     }
     Column(
         modifier.aspectRatio(1f).clickable(onClick = onClick).semantics(mergeDescendants = true) { contentDescription = desc },
@@ -139,10 +147,16 @@ private fun DayCell(d: LocalDate, isToday: Boolean, isSelected: Boolean, logged:
             )
         }
         Spacer(Modifier.height(2.dp))
-        when {
-            logged -> Box(Modifier.size(6.dp).background(cs.primary, CircleShape))
-            planned -> Box(Modifier.size(6.dp).border(1.5.dp, cs.primary, CircleShape))
-            else -> Spacer(Modifier.size(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            when {
+                logged -> Box(Modifier.size(6.dp).background(cs.primary, CircleShape))
+                planned -> Box(Modifier.size(6.dp).border(1.5.dp, cs.primary, CircleShape))
+                else -> Spacer(Modifier.size(6.dp))
+            }
+            if (over) {
+                Spacer(Modifier.width(2.dp))
+                Icon(Icons.Outlined.WarningAmber, null, Modifier.size(9.dp), tint = cs.error)
+            }
         }
     }
 }

@@ -5,15 +5,17 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 /**
- * Schema version 1. Every future change bumps the version and adds a Migration (or an
+ * Schema version 2. Every future change bumps the version and adds a Migration (or an
  * AutoMigration) with the exported schema in app/schemas. Never use destructive migration:
  * Obtainium updates must keep all data.
  */
 @Database(
-    entities = [Food::class, Recipe::class, LogEntry::class, PlanItem::class, WeekTemplate::class, WeighIn::class],
-    version = 1,
+    entities = [Food::class, Recipe::class, LogEntry::class, PlanItem::class, WeekTemplate::class, WeighIn::class, BatchCook::class],
+    version = 2,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -24,10 +26,24 @@ abstract class TallyDatabase : RoomDatabase() {
     abstract fun plan(): PlanDao
     abstract fun templates(): TemplateDao
     abstract fun weighIns(): WeighInDao
+    abstract fun batches(): BatchDao
 
     companion object {
-        /** Add migrations here, e.g. MIGRATION_1_2. */
-        val MIGRATIONS = arrayOf<androidx.room.migration.Migration>()
+        /** 1 → 2: planned items can be pinned; cooked batches are recorded. Adds only, keeps all rows. */
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `plan_items` ADD COLUMN `pinned` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `batch_cooks` (`id` TEXT NOT NULL, `recipeId` TEXT NOT NULL, `date` TEXT NOT NULL, " +
+                        "`portions` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_batch_cooks_recipeId` ON `batch_cooks` (`recipeId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_batch_cooks_date` ON `batch_cooks` (`date`)")
+            }
+        }
+
+        /** Every migration, oldest first. */
+        val MIGRATIONS = arrayOf<Migration>(MIGRATION_1_2)
 
         fun build(context: Context): TallyDatabase =
             Room.databaseBuilder(context, TallyDatabase::class.java, "tally.db")

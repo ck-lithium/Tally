@@ -67,6 +67,9 @@ interface LogDao {
     @Query("SELECT * FROM log_entries WHERE date = :date")
     suspend fun getDay(date: String): List<LogEntry>
 
+    @Query("SELECT * FROM log_entries WHERE date BETWEEN :from AND :to")
+    suspend fun getRange(from: String, to: String): List<LogEntry>
+
     @Query("SELECT * FROM log_entries WHERE kind != 'QUICK' ORDER BY createdAt DESC LIMIT :limit")
     fun observeRecent(limit: Int): Flow<List<LogEntry>>
 
@@ -112,6 +115,18 @@ interface PlanDao {
 
     @Query("SELECT DISTINCT date FROM plan_items WHERE date BETWEEN :from AND :to")
     fun observeDates(from: String, to: String): Flow<List<String>>
+
+    @Query("SELECT * FROM plan_items WHERE date BETWEEN :from AND :to ORDER BY createdAt")
+    fun observeRange(from: String, to: String): Flow<List<PlanItem>>
+
+    @Query("SELECT * FROM plan_items WHERE date BETWEEN :from AND :to ORDER BY createdAt")
+    suspend fun getRange(from: String, to: String): List<PlanItem>
+
+    @Query("UPDATE plan_items SET pinned = :pinned WHERE id = :id")
+    suspend fun setPinned(id: String, pinned: Boolean)
+
+    @Query("DELETE FROM plan_items WHERE id IN (:ids)")
+    suspend fun deleteIds(ids: List<String>)
 
     @Upsert suspend fun upsert(item: PlanItem)
     @Upsert suspend fun upsertAll(items: List<PlanItem>)
@@ -164,5 +179,23 @@ interface WeighInDao {
     suspend fun getAll(): List<WeighIn>
 
     @Query("DELETE FROM weigh_ins")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface BatchDao {
+    @Query("SELECT * FROM batch_cooks WHERE date BETWEEN :from AND :to ORDER BY date, createdAt")
+    fun observeRange(from: String, to: String): Flow<List<BatchCook>>
+
+    @Upsert suspend fun upsert(b: BatchCook)
+    @Upsert suspend fun upsertAll(b: List<BatchCook>)
+
+    @Query("DELETE FROM batch_cooks WHERE id = :id")
+    suspend fun delete(id: String)
+
+    @Query("SELECT * FROM batch_cooks")
+    suspend fun getAll(): List<BatchCook>
+
+    @Query("DELETE FROM batch_cooks")
     suspend fun deleteAll()
 }

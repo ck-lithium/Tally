@@ -3,6 +3,7 @@ package io.github.cklithium.tally.data
 import android.content.Context
 import android.net.Uri
 import androidx.room.withTransaction
+import io.github.cklithium.tally.data.db.BatchCook
 import io.github.cklithium.tally.data.db.Food
 import io.github.cklithium.tally.data.db.LogEntry
 import io.github.cklithium.tally.data.db.PlanItem
@@ -32,6 +33,7 @@ data class BackupData(
     val plan: List<PlanItem>,
     val templates: List<WeekTemplate>,
     val weighIns: List<WeighIn>,
+    val batches: List<BatchCook> = emptyList(), // absent in backups made before 0.2.0
 )
 
 /** One .zip with data.json and photos/, written and read through the Storage Access Framework. */
@@ -51,6 +53,7 @@ class BackupManager(
                 exportedAt = System.currentTimeMillis(), settings = settings.current(),
                 foods = db.foods().getAll(), recipes = db.recipes().getAll(), log = db.log().getAll(),
                 plan = db.plan().getAll(), templates = db.templates().getAll(), weighIns = db.weighIns().getAll(),
+                batches = db.batches().getAll(),
             )
         }
         val photoNames = data.weighIns.flatMap { listOfNotNull(it.photoFile, it.thumbFile) }.filter { photos.file(it).exists() }
@@ -92,10 +95,11 @@ class BackupManager(
             val d = data ?: throw IllegalArgumentException("This file is not a Tally backup (no data.json).")
             db.withTransaction {
                 db.log().deleteAll(); db.plan().deleteAll(); db.templates().deleteAll()
-                db.weighIns().deleteAll(); db.recipes().deleteAll(); db.foods().deleteAll()
+                db.weighIns().deleteAll(); db.recipes().deleteAll(); db.foods().deleteAll(); db.batches().deleteAll()
                 db.foods().upsertAll(d.foods); db.recipes().upsertAll(d.recipes)
                 db.log().upsertAll(d.log); db.plan().upsertAll(d.plan)
                 db.templates().upsertAll(d.templates); db.weighIns().upsertAll(d.weighIns)
+                db.batches().upsertAll(d.batches)
             }
             photos.dir.listFiles()?.forEach { it.delete() }
             staging.listFiles()?.forEach { it.copyTo(photos.file(it.name), overwrite = true) }

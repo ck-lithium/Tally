@@ -7,7 +7,9 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,7 +33,9 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.EditCalendar
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -43,6 +47,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -91,7 +96,9 @@ import io.github.cklithium.tally.ui.components.AddMode
 import io.github.cklithium.tally.ui.components.AddSheet
 import io.github.cklithium.tally.ui.components.Amount
 import io.github.cklithium.tally.ui.components.AmountPanel
+import io.github.cklithium.tally.ui.components.Guidance
 import io.github.cklithium.tally.ui.components.MacroBar
+import io.github.cklithium.tally.ui.components.PlannedDayBar
 import io.github.cklithium.tally.ui.components.QuickAddDialog
 import io.github.cklithium.tally.ui.components.tallyViewModel
 import io.github.cklithium.tally.ui.components.undo
@@ -108,7 +115,7 @@ import kotlin.math.abs
 
 private val dayFormat = DateTimeFormatter.ofPattern("EEE d MMM", Locale.UK)
 
-private data class SheetRequest(val mode: AddMode, val slot: Slot)
+private data class SheetRequest(val mode: AddMode, val slot: Slot, val swapping: PlannedRow? = null)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -119,6 +126,7 @@ fun TodayScreen(openRecipe: (String) -> Unit) {
     val recents by vm.recents.collectAsStateWithLifecycle()
     val catalog by vm.catalog.collectAsStateWithLifecycle()
     val templates by vm.templates.collectAsStateWithLifecycle()
+    val boxesLeft by vm.boxesLeft.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -128,6 +136,9 @@ fun TodayScreen(openRecipe: (String) -> Unit) {
     var copyPicker by remember { mutableStateOf(false) }
     var templatePicker by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<LogEntry?>(null) }
+    var showFixes by remember { mutableStateOf(false) }
+    var suggest by remember { mutableStateOf<Boolean?>(null) } // true = replan, false = fill empty slots
+    var preview by remember { mutableStateOf<TemplatePreview?>(null) }
 
     fun message(text: String) = scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(text) }
 
@@ -160,12 +171,11 @@ fun TodayScreen(openRecipe: (String) -> Unit) {
                             DropdownMenuItem(text = { Text("Clear plan") }, enabled = state.hasPlan, onClick = {
                                 menuOpen = false; vm.clearPlan(); message("Plan cleared. Logged meals stay.")
                             })
+                            DropdownMenuItem(text = { Text("Replan this day") }, onClick = { menuOpen = false; suggest = true })
                             DropdownMenuItem(text = { Text("Apply week template") }, enabled = templates.isNotEmpty(), onClick = {
                                 menuOpen = false
-                                if (templates.size == 1) scope.launch {
-                                    val n = vm.applyTemplate(templates.first().id)
-                                    message("${templates.first().name}: planned $n meals this week")
-                                } else templatePicker = true
+                                if (templates.size == 1) scope.launch { preview = vm.templatePreview(templates.first().id) }
+                                else templatePicker = true
                             })
                         }
                     }
@@ -214,11 +224,25 @@ fun TodayScreen(openRecipe: (String) -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item(key = "summary") { SummaryCard(state) }
+                state.planOverBy?.let { over ->
+                    item(key = "over") { OverBanner(over, onFix = { showFixes = true }) }
+                }
+                if (state.emptySlots.isNotEmpty() && !state.date.isBefore(LocalDate.now())) {
+                    item(key = "suggest") {
+                        OutlinedButton(onClick = { suggest = false }, modifier = Modifier.heightIn(min = 48.dp)) {
+                            Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Suggest a day")
+                        }
+                    }
+                }
                 items(state.sections, key = { it.slot.name }) { section ->
                     MealSection(
                         section = section,
                         onTick = { row, checked -> vm.setChecked(row, checked) },
                         onOpenPlanned = { row -> if (row.item.kind == Kind.RECIPE) openRecipe(row.item.refId) },
+                        onSwap = { row -> sheet = SheetRequest(AddMode.PLAN, row.item.slot, swapping = row) },
+                        onPin = { row -> vm.setPinned(row, !row.pinned) },
                         onDeletePlanned = { row ->
                             scope.launch {
                                 val logged = vm.removePlanned(row)
@@ -238,6 +262,7 @@ fun TodayScreen(openRecipe: (String) -> Unit) {
     }
 
     sheet?.let { req ->
+        val swapping = req.swapping
         AddSheet(
             mode = req.mode,
             initialSlot = req.slot,
@@ -246,9 +271,69 @@ fun TodayScreen(openRecipe: (String) -> Unit) {
             recent = recents.recent,
             frequent = recents.frequent,
             lastAmount = { recents.last[it] },
-            onAdd = { slot, kind, refId, amount -> if (req.mode == AddMode.LOG) vm.add(slot, kind, refId, amount) else vm.plan(slot, kind, refId, amount) },
+            guidance = Guidance(
+                budgetFor = { slot -> vm.budgetFor(slot, req.mode, swapping?.item?.id) },
+                dim = state.settings.dimOver,
+                fitsOnly = state.settings.fitsOnly,
+                onFitsOnly = vm::setFitsOnly,
+                boxesLeft = boxesLeft,
+                plannedDay = if (req.mode == AddMode.PLAN) state.plannedDay - (swapping?.macros ?: io.github.cklithium.tally.domain.Macros.ZERO) else null,
+            ),
+            onAdd = { slot, kind, refId, amount ->
+                when {
+                    swapping != null -> scope.launch {
+                        val old = vm.swap(swapping, slot, kind, refId, amount)
+                        undo(snackbar, "Swapped ${swapping.name}") { vm.restorePlan(old) }
+                    }
+                    req.mode == AddMode.LOG -> vm.add(slot, kind, refId, amount)
+                    else -> vm.plan(slot, kind, refId, amount)
+                }
+            },
             onQuickAdd = if (req.mode == AddMode.LOG) ({ slot, label, macros -> vm.quickAdd(slot, label, macros) }) else null,
             onDismiss = { sheet = null },
+            swapping = swapping?.name,
+        )
+    }
+
+    if (showFixes) {
+        FixSheet(
+            overBy = state.planOverBy,
+            fixes = remember(state) { vm.fixes() },
+            onApply = { option ->
+                showFixes = false
+                scope.launch {
+                    val old = vm.applyFix(option)
+                    undo(snackbar, "Plan changed: ${option.title}") { vm.restorePlan(old) }
+                }
+            },
+            onSuggest = { showFixes = false; suggest = true },
+            onDismiss = { showFixes = false },
+        )
+    }
+
+    suggest?.let { replan ->
+        SuggestSheet(
+            replan = replan,
+            load = { vm.suggestDay(replan) },
+            onApply = { day, replaced ->
+                suggest = null
+                scope.launch {
+                    val undoIt = vm.applySuggestion(day, replaced)
+                    undo(snackbar, "Planned the day") { undoIt() }
+                }
+            },
+            onDismiss = { suggest = null },
+        )
+    }
+
+    preview?.let { p ->
+        TemplatePreviewDialog(
+            preview = p,
+            onApply = {
+                preview = null
+                scope.launch { message("${p.name}: planned ${vm.applyTemplate(p.templateId)} meals this week") }
+            },
+            onDismiss = { preview = null },
         )
     }
 
@@ -315,7 +400,7 @@ fun TodayScreen(openRecipe: (String) -> Unit) {
                             t.name,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable {
                                 templatePicker = false
-                                scope.launch { message("${t.name}: planned ${vm.applyTemplate(t.id)} meals this week") }
+                                scope.launch { preview = vm.templatePreview(t.id) }
                             }.padding(vertical = 12.dp),
                         )
                     }
@@ -374,6 +459,10 @@ private fun SummaryCard(state: TodayState) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (state.hasPending) {
+                Spacer(Modifier.height(8.dp))
+                PlannedDayBar(state.plannedDay, state.targets, state.tolerance)
+            }
             Spacer(Modifier.height(16.dp))
             MacroBar("Protein", state.eaten.protein, state.targets.protein, emphasised = true)
             Spacer(Modifier.height(10.dp))
@@ -384,11 +473,14 @@ private fun SummaryCard(state: TodayState) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MealSection(
     section: SectionState,
     onTick: (PlannedRow, Boolean) -> Unit,
     onOpenPlanned: (PlannedRow) -> Unit,
+    onSwap: (PlannedRow) -> Unit,
+    onPin: (PlannedRow) -> Unit,
     onDeletePlanned: (PlannedRow) -> Unit,
     onEdit: (LogEntry) -> Unit,
     onDelete: (LogEntry) -> Unit,
@@ -405,7 +497,12 @@ private fun MealSection(
         }
         section.planned.forEach { row ->
             key(row.item.id) {
-                Swipeable(onDelete = { onDeletePlanned(row) }, deleteLabel = "Remove ${row.name} from plan") {
+                var rowMenu by remember { mutableStateOf(false) }
+                val actions = buildList {
+                    if (!row.checked) add(CustomAccessibilityAction("Swap ${row.name}") { onSwap(row); true })
+                    add(CustomAccessibilityAction(if (row.pinned) "Unpin ${row.name}" else "Pin ${row.name}") { onPin(row); true })
+                }
+                Swipeable(onDelete = { onDeletePlanned(row) }, deleteLabel = "Remove ${row.name} from plan", extraActions = actions) {
                     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(
                             checked = row.checked,
@@ -414,16 +511,33 @@ private fun MealSection(
                                 this.contentDescription = (if (row.checked) "Eaten: " else "Planned: ") + row.name
                             },
                         )
-                        Column(
-                            Modifier.weight(1f).clickable(enabled = row.item.kind == Kind.RECIPE, onClickLabel = "Open recipe") { onOpenPlanned(row) }
-                                .padding(vertical = 8.dp),
-                        ) {
-                            Text(row.name, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (row.checked) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(
-                                if (row.checked) row.amountText else "Planned · ${row.amountText}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                        Box(Modifier.weight(1f)) {
+                            Column(
+                                Modifier.fillMaxWidth().combinedClickable(
+                                    onClickLabel = if (row.item.kind == Kind.RECIPE) "Open recipe" else null,
+                                    onLongClickLabel = "More actions",
+                                    onLongClick = { rowMenu = true },
+                                    onClick = { if (row.item.kind == Kind.RECIPE) onOpenPlanned(row) else rowMenu = true },
+                                ).padding(vertical = 8.dp),
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (row.pinned) {
+                                        Icon(Icons.Outlined.PushPin, "Pinned", Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
+                                        Spacer(Modifier.width(4.dp))
+                                    }
+                                    Text(row.name, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (row.checked) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Text(
+                                    if (row.checked) row.amountText else "Planned · ${row.amountText}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            DropdownMenu(expanded = rowMenu, onDismissRequest = { rowMenu = false }) {
+                                if (!row.checked) DropdownMenuItem(text = { Text("Swap") }, onClick = { rowMenu = false; onSwap(row) })
+                                DropdownMenuItem(text = { Text(if (row.pinned) "Unpin" else "Pin") }, onClick = { rowMenu = false; onPin(row) })
+                                DropdownMenuItem(text = { Text("Remove from plan") }, onClick = { rowMenu = false; onDeletePlanned(row) })
+                            }
                         }
                         Text("${formatKcal(row.macros.kcal)} kcal", style = MaterialTheme.typography.bodyMedium)
                     }
@@ -458,7 +572,7 @@ private fun MealSection(
 /** Swipe left to delete; the parent shows Undo. Also exposed as an accessibility action. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Swipeable(onDelete: () -> Unit, deleteLabel: String, content: @Composable () -> Unit) {
+private fun Swipeable(onDelete: () -> Unit, deleteLabel: String, extraActions: List<CustomAccessibilityAction> = emptyList(), content: @Composable () -> Unit) {
     val state = rememberSwipeToDismissBoxState()
     LaunchedEffect(state.currentValue) {
         if (state.currentValue == SwipeToDismissBoxValue.EndToStart) {
@@ -469,7 +583,7 @@ private fun Swipeable(onDelete: () -> Unit, deleteLabel: String, content: @Compo
     SwipeToDismissBox(
         state = state,
         enableDismissFromStartToEnd = false,
-        modifier = Modifier.semantics { customActions = listOf(CustomAccessibilityAction(deleteLabel) { onDelete(); true }) },
+        modifier = Modifier.semantics { customActions = extraActions + CustomAccessibilityAction(deleteLabel) { onDelete(); true } },
         backgroundContent = {
             Box(
                 Modifier.fillMaxSize().background(MaterialTheme.colorScheme.errorContainer).padding(horizontal = 20.dp),

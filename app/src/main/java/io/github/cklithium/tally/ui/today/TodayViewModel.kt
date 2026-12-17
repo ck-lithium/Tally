@@ -4,16 +4,35 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.cklithium.tally.AppContainer
 import io.github.cklithium.tally.data.Catalog
+import io.github.cklithium.tally.data.DayData
 import io.github.cklithium.tally.data.db.LogEntry
 import io.github.cklithium.tally.data.db.PlanItem
 import io.github.cklithium.tally.data.db.WeekTemplate
 import io.github.cklithium.tally.data.settings.AppSettings
+import io.github.cklithium.tally.domain.BatchInfo
+import io.github.cklithium.tally.domain.DayBudget
+import io.github.cklithium.tally.domain.DayPlanInput
+import io.github.cklithium.tally.domain.DayPlanner
+import io.github.cklithium.tally.domain.DaySuggestion
+import io.github.cklithium.tally.domain.FixAlternative
+import io.github.cklithium.tally.domain.FixItem
+import io.github.cklithium.tally.domain.FixKind
 import io.github.cklithium.tally.domain.Kind
+import io.github.cklithium.tally.domain.LoggedPortion
 import io.github.cklithium.tally.domain.MacroMath
 import io.github.cklithium.tally.domain.Macros
+import io.github.cklithium.tally.domain.MealOption
+import io.github.cklithium.tally.domain.PlanFix
 import io.github.cklithium.tally.domain.Slot
+import io.github.cklithium.tally.domain.formatNumber
+import io.github.cklithium.tally.domain.formatPortions
+import io.github.cklithium.tally.domain.slotsForTags
+import io.github.cklithium.tally.ui.components.AddMode
 import io.github.cklithium.tally.ui.components.Amount
 import io.github.cklithium.tally.ui.components.RecentItem
+import io.github.cklithium.tally.ui.components.dayBudgetFor
+import io.github.cklithium.tally.ui.components.defaultAmount
+import io.github.cklithium.tally.ui.components.plannedCosts
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -26,7 +45,9 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
 
-data class PlannedRow(val item: PlanItem, val name: String, val amountText: String, val macros: Macros, val checked: Boolean)
+data class PlannedRow(val item: PlanItem, val name: String, val amountText: String, val macros: Macros, val checked: Boolean) {
+    val pinned: Boolean get() = item.pinned
+}
 data class LoggedRow(val entry: LogEntry, val amountText: String)
 data class SectionState(val slot: Slot, val name: String, val logged: Macros, val planned: List<PlannedRow>, val rows: List<LoggedRow>)
 
@@ -37,11 +58,39 @@ data class TodayState(
     val sections: List<SectionState> = emptyList(),
     val hasPlan: Boolean = false,
     val settings: AppSettings = AppSettings(),
+    val day: DayData = DayData(date, emptyList(), emptyList()),
+    /** Eaten plus every planned item not ticked yet. */
+    val plannedDay: Macros = Macros.ZERO,
+    val hasPending: Boolean = false,
+    /** Slots with nothing logged or planned. */
+    val emptySlots: Set<Slot> = emptySet(),
+) {
+    val tolerance: Double get() = settings.tolerance
+
+    /** kcal over target when planned + eaten exceeds target + tolerance, else null. */
+    val planOverBy: Double? get() = (plannedDay.kcal - targets.kcal).takeIf { hasPending && plannedDay.kcal > targets.kcal + tolerance }
+}
+
+data class MonthMarks(val month: YearMonth, val logged: Set<LocalDate>, val planned: Set<LocalDate>, val over: Set<LocalDate> = emptySet())
+
+data class RecentState(
+    val recent: List<RecentItem> = emptyList(),
+    val frequent: List<RecentItem> = emptyList(),
+    val last: Map<String, Amount> = emptyMap(),
+    /** 1.0 for the most recently logged item, falling towards 0 for older ones. */
+    val recency: Map<String, Double> = emptyMap(),
 )
 
-data class MonthMarks(val month: YearMonth, val logged: Set<LocalDate>, val planned: Set<LocalDate>)
+/** One fix offered by "Fix it", ready to show and apply. */
+data class FixOption(val fix: PlanFix, val item: PlanItem, val title: String, val detail: String)
 
-data class RecentState(val recent: List<RecentItem> = emptyList(), val frequent: List<RecentItem> = emptyList(), val last: Map<String, Amount> = emptyMap())
+/** A suggested day for the sheet: its meals by name and the planned items it would replace. */
+data class SuggestedDay(val suggestion: DaySuggestion, val lines: List<Pair<String, String>>)
+
+data class Suggestions(val days: List<SuggestedDay>, val replaced: List<PlanItem>, val filled: Set<Slot>)
+
+data class PreviewDay(val date: LocalDate, val total: Macros, val added: Int, val over: Boolean)
+data class TemplatePreview(val templateId: String, val name: String, val days: List<PreviewDay>)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TodayViewModel(private val c: AppContainer) : ViewModel() {
@@ -49,19 +98,32 @@ class TodayViewModel(private val c: AppContainer) : ViewModel() {
     val month = MutableStateFlow(YearMonth.now())
     val catalog: StateFlow<Catalog> = c.foods.catalog
 
-    private val day = date.flatMapLatest { d ->
-        combine(c.diary.logForDay(d), c.diary.planForDay(d)) { log, plan -> Triple(d, log, plan) }
-    }
+    private val day = date.flatMapLatest { d -> c.diary.day(d) }
 
-    val state: StateFlow<TodayState> = combine(day, catalog, c.settings.settings) { (d, log, plan), cat, s ->
-        buildState(d, log, plan, cat, s)
+    val state: StateFlow<TodayState> = combine(day, catalog, c.settings.settings) { d, cat, s ->
+        buildState(d, cat, s)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TodayState())
+
+    /** Cooked batch boxes left per recipe on the shown day. */
+    val boxesLeft: StateFlow<Map<String, Double>> = date.flatMapLatest { d ->
+        val from = d.minusDays(MacroMath.BATCH_DAYS - 1)
+        combine(c.diary.batchesForRange(from, d), c.diary.logForRange(from, d.plusDays(MacroMath.BATCH_DAYS - 1))) { batches, logs ->
+            MacroMath.boxesLeft(
+                batches.map { BatchInfo(it.recipeId, LocalDate.parse(it.date), it.portions.toDouble(), it.createdAt) },
+                logs.filter { it.kind == Kind.RECIPE && it.refId != null && it.portions != null }
+                    .map { LoggedPortion(it.refId!!, LocalDate.parse(it.date), it.portions!!) },
+                d,
+            )
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     val marks: StateFlow<MonthMarks> = month.flatMapLatest { m ->
         val from = m.atDay(1).minusDays(7)
         val to = m.atEndOfMonth().plusDays(7)
-        combine(c.diary.loggedDates(from, to), c.diary.plannedDates(from, to)) { l, p ->
-            MonthMarks(m, l.map(LocalDate::parse).toSet(), p.map(LocalDate::parse).toSet())
+        val dates = combine(c.diary.loggedDates(from, to), c.diary.plannedDates(from, to)) { l, p -> l to p }
+        val days = combine(c.diary.logForRange(from, to), c.diary.planForRange(from, to)) { l, p -> l to p }
+        combine(dates, days, catalog, c.settings.settings) { (l, p), (logs, plans), cat, s ->
+            MonthMarks(m, l.map(LocalDate::parse).toSet(), p.map(LocalDate::parse).toSet(), overDays(logs, plans, cat, s))
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MonthMarks(YearMonth.now(), emptySet(), emptySet()))
 
@@ -86,6 +148,155 @@ class TodayViewModel(private val c: AppContainer) : ViewModel() {
 
     fun plan(slot: Slot, kind: Kind, refId: String, amount: Amount) = viewModelScope.launch {
         c.diary.addPlan(date.value, slot, kind, refId, amount.portions, amount.grams)
+    }
+
+    /** What is available for [slot] of the shown day. */
+    fun budgetFor(slot: Slot, mode: AddMode, swappingId: String? = null): DayBudget =
+        dayBudgetFor(state.value.day, catalog.value, state.value.settings, slot, mode, swappingId)
+
+    fun setFitsOnly(on: Boolean) = viewModelScope.launch { c.settings.setFitsOnly(on) }
+
+    /** Replace a pending planned item; returns the old one for Undo. */
+    suspend fun swap(row: PlannedRow, slot: Slot, kind: Kind, refId: String, amount: Amount): PlanItem {
+        c.diary.updatePlan(row.item.copy(slot = slot, kind = kind, refId = refId, portions = amount.portions, grams = amount.grams, pinned = false))
+        return row.item
+    }
+
+    fun restorePlan(item: PlanItem) = viewModelScope.launch { c.diary.restorePlan(item) }
+
+    fun setPinned(row: PlannedRow, pinned: Boolean) = viewModelScope.launch { c.diary.setPinned(row.item.id, pinned) }
+
+    // ---------------------------------------------------------------------------------------------
+    // "Fix it": one-change fixes for a planned day that is over
+    // ---------------------------------------------------------------------------------------------
+
+    fun fixes(): List<FixOption> {
+        val st = state.value
+        val cat = catalog.value
+        val pending = st.sections.flatMap { it.planned }.filter { !it.checked }
+        val items = pending.map { r ->
+            FixItem(r.item.id, r.item.slot, r.item.refId, r.macros, cat.isBatchRecipe(r.item.kind, r.item.refId), r.pinned)
+        }
+        val alternatives = cat.recipes.values.map { r ->
+            FixAlternative(r.id, slotsForTags(r.tags, st.settings::slotName), cat.perPortion(r))
+        }.filter { it.slots.isNotEmpty() }
+        val fixes = MacroMath.planFixes(st.targets, st.tolerance, st.plannedDay, items, alternatives)
+        return fixes.mapNotNull { f ->
+            val row = pending.firstOrNull { it.item.id == f.itemId } ?: return@mapNotNull null
+            val slot = st.settings.slotName(row.item.slot)
+            val title = when (f.kind) {
+                FixKind.SWAP -> "Swap ${row.name} for ${cat.nameOf(Kind.RECIPE, f.recipeId) ?: "?"}"
+                FixKind.SMALLER -> "${row.name}: ${smallerText(row.item, f.factor)}"
+            }
+            val detail = "$slot · day ${io.github.cklithium.tally.domain.formatKcal(f.dayAfter.kcal)} kcal · " +
+                "${io.github.cklithium.tally.domain.formatGrams(f.dayAfter.protein)} g protein"
+            FixOption(f, row.item, title, detail)
+        }
+    }
+
+    private fun smallerText(item: PlanItem, factor: Double): String = when {
+        item.portions != null -> formatPortions(item.portions * factor)
+        item.grams != null -> "${formatNumber(item.grams * factor, 0)} g instead of ${formatNumber(item.grams, 0)} g"
+        else -> "${formatNumber(factor * 100, 0)} %"
+    }
+
+    /** Apply one fix; returns the item as it was, for Undo. */
+    suspend fun applyFix(o: FixOption): PlanItem {
+        val i = o.item
+        val changed = when (o.fix.kind) {
+            FixKind.SWAP -> i.copy(kind = Kind.RECIPE, refId = o.fix.recipeId!!, portions = 1.0, grams = null)
+            FixKind.SMALLER -> i.copy(portions = i.portions?.times(o.fix.factor), grams = i.grams?.times(o.fix.factor))
+        }
+        c.diary.updatePlan(changed)
+        return i
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // "Suggest a day"
+    // ---------------------------------------------------------------------------------------------
+
+    /**
+     * Balanced days for the shown date. Eaten entries always stay; [replan] keeps only pinned planned
+     * items and replaces the others, otherwise every planned item stays and only empty slots are filled.
+     */
+    suspend fun suggestDay(replan: Boolean): Suggestions {
+        val st = state.value
+        val cat = catalog.value
+        val s = st.settings
+        val d = st.date
+        val day = st.day
+        val ticked = day.log.mapNotNull { it.planItemId }.toSet()
+        val kept = day.plan.filter { !replan || it.pinned || it.id in ticked }
+        val replaced = day.plan - kept.toSet()
+        val keptPending = kept.filter { it.id !in ticked }
+        val fixed = MacroMath.sum(day.log.map { it.macros }) +
+            MacroMath.sum(keptPending.map { cat.macrosFor(it.kind, it.refId, it.grams, it.portions) ?: Macros.ZERO })
+        val occupied = (day.log.map { it.slot } + kept.map { it.slot }).toSet()
+        val fill = Slot.entries.filter { it !in occupied }.toSet()
+        if (fill.isEmpty()) return Suggestions(emptyList(), replaced, fill)
+
+        val last = recents.value.last
+        val options = fill.associateWith { slot ->
+            cat.recipes.values.filter { slot in slotsForTags(it.tags, s::slotName) }.map { r ->
+                val portions = defaultAmount(cat, Kind.RECIPE, r.id, last[r.id]).portions ?: 1.0
+                MealOption(r.id, portions, cat.perPortion(r) * portions)
+            }
+        }
+        val near = c.diary.planRange(d.minusDays(3), d.plusDays(3))
+        val nearLog = c.diary.logRange(d.minusDays(3), d.plusDays(3))
+        val neighbours = setOf(d.minusDays(1).toString(), d.plusDays(1).toString())
+        val batchNearby = near.filter { it.date in neighbours && cat.isBatchRecipe(it.kind, it.refId) }.map { it.refId }.toSet()
+        val recentDinners = (near.filter { it.slot == Slot.DINNER && it.date != d.toString() }.map { it.refId } +
+            nearLog.filter { it.slot == Slot.DINNER && it.date != d.toString() }.mapNotNull { it.refId }).toSet()
+        val all = DayPlanner.suggest(
+            DayPlanInput(
+                target = st.targets, tolerance = st.tolerance, fixed = fixed, fill = fill, options = options,
+                batchNearby = batchNearby, recentDinners = recentDinners, recency = recents.value.recency,
+                alreadyPlanned = (kept.map { it.refId } + day.log.mapNotNull { it.refId }).toSet(),
+            ),
+        )
+        val days = all.map { sug ->
+            SuggestedDay(sug, sug.meals.map { (slot, m) ->
+                val amount = cat.recipes[m.recipeId]?.let { r ->
+                    if (cat.isBatch(r)) io.github.cklithium.tally.domain.formatPortionsOf(m.portions, r.portions) else formatPortions(m.portions)
+                } ?: ""
+                s.slotName(slot) to "${cat.nameOf(Kind.RECIPE, m.recipeId) ?: "?"} · $amount"
+            })
+        }
+        return Suggestions(days, replaced, fill)
+    }
+
+    /** Plan a suggested day; returns an Undo that puts the day back as it was. */
+    suspend fun applySuggestion(day: SuggestedDay, replaced: List<PlanItem>): suspend () -> Unit {
+        val d = date.value
+        val now = System.currentTimeMillis()
+        val added = day.suggestion.meals.mapIndexed { i, (slot, m) ->
+            c.diary.newPlanItem(d, slot, Kind.RECIPE, m.recipeId, m.portions, null, now + i)
+        }
+        c.diary.replacePlans(replaced, added)
+        return { c.diary.replacePlans(added, replaced) }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Week template preview
+    // ---------------------------------------------------------------------------------------------
+
+    suspend fun templatePreview(templateId: String): TemplatePreview? {
+        val data = c.diary.templatePreview(templateId, date.value) ?: return null
+        val cat = catalog.value
+        val s = state.value.settings
+        val target = s.effectiveTargets
+        val days = (0L..6L).map { i ->
+            val d = data.monday.plusDays(i)
+            val log = data.log.filter { it.date == d.toString() }
+            val plan = data.plan.filter { it.date == d.toString() }
+            val adds = data.additions[d].orEmpty()
+            val total = MacroMath.sum(log.map { it.macros }) +
+                MacroMath.sum(plannedCosts(DayData(d, log, plan), cat).filter { !it.ticked }.map { it.macros }) +
+                MacroMath.sum(adds.map { cat.macrosFor(it.kind, it.refId, it.grams, it.portions) ?: Macros.ZERO })
+            PreviewDay(d, total, adds.size, (plan.isNotEmpty() || adds.isNotEmpty()) && total.kcal > target.kcal + s.tolerance)
+        }
+        return TemplatePreview(templateId, data.name, days)
     }
 
     fun setChecked(row: PlannedRow, checked: Boolean) = viewModelScope.launch {
@@ -129,7 +340,8 @@ class TodayViewModel(private val c: AppContainer) : ViewModel() {
     fun clearPlan() = viewModelScope.launch { c.diary.clearPlan(date.value) }
     suspend fun applyTemplate(id: String): Int = c.diary.applyTemplate(id, date.value)
 
-    private fun buildState(d: LocalDate, log: List<LogEntry>, plan: List<PlanItem>, cat: Catalog, s: AppSettings): TodayState {
+    private fun buildState(day: DayData, cat: Catalog, s: AppSettings): TodayState {
+        val (d, log, plan) = day
         val planIds = plan.map { it.id }.toSet()
         val logByPlan = log.filter { it.planItemId != null }.associateBy { it.planItemId!! }
         val sections = Slot.entries.map { slot ->
@@ -139,7 +351,9 @@ class TodayViewModel(private val c: AppContainer) : ViewModel() {
                 PlannedRow(
                     item = p,
                     name = cat.nameOf(p.kind, p.refId) ?: ticked?.label ?: "Deleted item",
-                    amountText = Catalog.amountText(p.grams, p.portions, cat.foods[p.refId]),
+                    amountText = if (p.portions != null && cat.isBatchRecipe(p.kind, p.refId)) {
+                        io.github.cklithium.tally.domain.formatPortionsOf(p.portions, cat.recipes.getValue(p.refId).portions)
+                    } else Catalog.amountText(p.grams, p.portions, cat.foods[p.refId]),
                     macros = ticked?.macros ?: cat.macrosFor(p.kind, p.refId, p.grams, p.portions) ?: Macros.ZERO,
                     checked = ticked != null,
                 )
@@ -153,8 +367,29 @@ class TodayViewModel(private val c: AppContainer) : ViewModel() {
                     .map { LoggedRow(it, if (it.kind == Kind.QUICK) "Quick add" else Catalog.amountText(it.grams, it.portions, cat.foods[it.refId])) },
             )
         }
-        return TodayState(d, MacroMath.sum(log.map { it.macros }), s.effectiveTargets, sections, plan.isNotEmpty(), s)
+        val eaten = MacroMath.sum(log.map { it.macros })
+        val pending = sections.flatMap { it.planned }.filter { !it.checked }
+        return TodayState(
+            date = d, eaten = eaten, targets = s.effectiveTargets, sections = sections, hasPlan = plan.isNotEmpty(), settings = s,
+            day = day,
+            plannedDay = eaten + MacroMath.sum(pending.map { it.macros }),
+            hasPending = pending.isNotEmpty(),
+            emptySlots = sections.filter { it.planned.isEmpty() && it.rows.isEmpty() && log.none { e -> e.slot == it.slot } }.map { it.slot }.toSet(),
+        )
     }
+
+    /** Days whose plan (eaten + pending) is over target + tolerance. */
+    private fun overDays(logs: List<LogEntry>, plans: List<PlanItem>, cat: Catalog, s: AppSettings): Set<LocalDate> {
+        val limit = s.effectiveTargets.kcal + s.tolerance
+        val logsByDate = logs.groupBy { it.date }
+        return plans.groupBy { it.date }.filter { (date, dayPlans) ->
+            val total = plannedDayTotalOf(DayData(LocalDate.parse(date), logsByDate[date].orEmpty(), dayPlans), cat)
+            dayPlans.isNotEmpty() && total > limit
+        }.keys.map(LocalDate::parse).toSet()
+    }
+
+    private fun plannedDayTotalOf(day: DayData, cat: Catalog): Double =
+        io.github.cklithium.tally.ui.components.plannedDayTotal(day, cat).kcal
 
     private fun buildRecents(logs: List<LogEntry>, cat: Catalog): RecentState {
         val valid = logs.filter { it.refId != null && cat.nameOf(it.kind, it.refId) != null }
@@ -171,6 +406,13 @@ class TodayViewModel(private val c: AppContainer) : ViewModel() {
             .filter { it.value >= 2 && it.key !in recentIds }
             .entries.sortedByDescending { it.value }.take(6)
             .map { item(last.getValue(it.key)) }
-        return RecentState(recent, frequent, last.mapValues { Amount(it.value.grams, it.value.portions) })
+        val ids = last.keys.toList()
+        val recency = ids.take(RECENCY_WINDOW).mapIndexed { i, id -> id to (RECENCY_WINDOW - i).toDouble() / RECENCY_WINDOW }.toMap()
+        return RecentState(recent, frequent, last.mapValues { Amount(it.value.grams, it.value.portions) }, recency)
+    }
+
+    private companion object {
+        /** How many of the most recently logged items count as "recently used" for suggestions. */
+        const val RECENCY_WINDOW = 20
     }
 }

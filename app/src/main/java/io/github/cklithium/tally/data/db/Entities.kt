@@ -1,5 +1,6 @@
 package io.github.cklithium.tally.data.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.Index
@@ -59,7 +60,7 @@ data class LogEntry(
     val createdAt: Long,
 )
 
-/** Something planned for a day: a recipe (portions) or a food (grams). */
+/** Something planned for a day: a recipe (portions) or a food (grams). Pinned items stay when a day is replanned. */
 @Serializable
 @Entity(tableName = "plan_items", indices = [Index("date")])
 data class PlanItem(
@@ -71,6 +72,18 @@ data class PlanItem(
     val portions: Double?,
     val grams: Double?,
     val createdAt: Long,
+    @ColumnInfo(defaultValue = "0") val pinned: Boolean = false,
+)
+
+/** A batch of a recipe cooked on [date]; its [portions] boxes count down as portions are logged. */
+@Serializable
+@Entity(tableName = "batch_cooks", indices = [Index("recipeId"), Index("date")])
+data class BatchCook(
+    @PrimaryKey val id: String,
+    val recipeId: String,
+    val date: String, // YYYY-MM-DD
+    val portions: Int,
+    @ColumnInfo(defaultValue = "0") val createdAt: Long = 0,
 )
 
 @Serializable

@@ -30,6 +30,21 @@ class Catalog(foods: List<Food>, recipes: List<Recipe>) {
         Kind.QUICK -> null
     }
 
+    /** Batch recipes (tag "batch" or more than one portion) are always logged and planned in portions. */
+    fun isBatch(r: Recipe): Boolean = MacroMath.isBatch(r.tags, r.portions)
+
+    fun isBatchRecipe(kind: Kind, refId: String?): Boolean = kind == Kind.RECIPE && recipes[refId]?.let(::isBatch) == true
+
+    /** kcal per gram when eaten by weight: foods, and recipes by cooked (else raw) weight. */
+    fun kcalPerGram(kind: Kind, refId: String?): Double? = when (kind) {
+        Kind.FOOD -> foods[refId]?.per100g?.kcal?.div(100.0)
+        Kind.RECIPE -> recipes[refId]?.let { r ->
+            val w = r.cookedWeightG ?: MacroMath.rawWeight(r.ingredients)
+            if (w > 0) recipeTotal(r).kcal / w else null
+        }
+        Kind.QUICK -> null
+    }
+
     fun nameOf(kind: Kind, refId: String?): String? = when (kind) {
         Kind.FOOD -> foods[refId]?.name
         Kind.RECIPE -> recipes[refId]?.name

@@ -22,6 +22,11 @@ class FormatTest {
         assertEquals("1 portion", formatPortions(1.0))
         assertEquals("1½ portions", formatPortions(1.5))
         assertEquals("4 portions", formatPortions(4.0))
+        assertEquals("¾ portion", formatPortions(0.75))
+        assertEquals("1¼ portions", formatPortions(1.25))
+        assertEquals("2.2 portions", formatPortions(2.2))
+        assertEquals("1 of 3 portions", formatPortionsOf(1.0, 3))
+        assertEquals("½ of 1 portion", formatPortionsOf(0.5, 1))
         assertEquals("+1.2", formatSigned(1.2))
         assertEquals("−0.8", formatSigned(-0.8))
     }

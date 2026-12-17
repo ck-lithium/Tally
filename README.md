@@ -9,6 +9,10 @@ see kcal and protein left, cook from recipes with live macros, and track a weekl
 - **Fast logging:** tick a planned meal (1 tap), re-log a recent food (2 taps), add a food by search and grams (4 taps).
 - **Generic foods:** one entry per raw ingredient, values per 100 g, based on USDA FoodData Central.
 - **Recipes and planning:** portion scaling, live macros while editing, a week template.
+- **Fits my day:** every food and recipe you add or plan shows its kcal against what is left of the day.
+  Options that don't fit are dimmed but still one tap away, with a smaller portion that fits when there is one.
+  Batch recipes always count one box. An over-target plan offers one-tap fixes, and **Suggest a day** builds a
+  balanced day from your recipes.
 - **Progress:** weigh-ins with optional tape measurements and photos, a chart with photo thumbnails.
 - **Private:** no account, no analytics, no ads, no Google Play services. Data stays on the phone.
   The only network use is the optional **Update food data** button in Settings.

@@ -20,3 +20,20 @@ fun defaultSlotFor(time: LocalTime): Slot = when {
     time < DINNER_FROM -> Slot.SNACK
     else -> Slot.DINNER
 }
+
+private val DEFAULT_SLOT_TAGS: Map<Slot, Set<String>> = mapOf(
+    Slot.BREAKFAST to setOf("breakfast"),
+    Slot.LUNCH to setOf("lunch"),
+    Slot.DINNER to setOf("dinner"),
+    Slot.SNACK to setOf("snack", "dessert"),
+)
+
+/** Recipe tags that place a recipe in [slot]: the built-in ones plus the user's own name for the slot. */
+fun slotTags(slot: Slot, userName: String? = null): Set<String> =
+    DEFAULT_SLOT_TAGS.getValue(slot) + listOfNotNull(userName?.trim()?.lowercase()?.takeIf { it.isNotEmpty() })
+
+/** Slots a recipe with [tags] is meant for, given the user's slot names. */
+fun slotsForTags(tags: List<String>, slotName: (Slot) -> String? = { null }): Set<Slot> {
+    val t = tags.map { it.trim().lowercase() }.toSet()
+    return Slot.entries.filter { s -> slotTags(s, slotName(s)).any { it in t } }.toSet()
+}

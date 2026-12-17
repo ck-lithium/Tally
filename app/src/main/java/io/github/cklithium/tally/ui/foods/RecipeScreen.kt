@@ -43,7 +43,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -71,7 +74,9 @@ import io.github.cklithium.tally.UndoEvent
 import io.github.cklithium.tally.data.Catalog
 import io.github.cklithium.tally.data.db.Recipe
 import io.github.cklithium.tally.data.settings.AppSettings
+import io.github.cklithium.tally.domain.BatchInfo
 import io.github.cklithium.tally.domain.Kind
+import io.github.cklithium.tally.domain.LoggedPortion
 import io.github.cklithium.tally.domain.MacroMath
 import io.github.cklithium.tally.domain.Macros
 import io.github.cklithium.tally.domain.Slot
@@ -79,10 +84,14 @@ import io.github.cklithium.tally.domain.defaultSlotFor
 import io.github.cklithium.tally.domain.formatGrams
 import io.github.cklithium.tally.domain.formatKcal
 import io.github.cklithium.tally.domain.formatNumber
+import io.github.cklithium.tally.ui.components.AddMode
 import io.github.cklithium.tally.ui.components.Amount
 import io.github.cklithium.tally.ui.components.AmountPanel
 import io.github.cklithium.tally.ui.components.ShareBar
 import io.github.cklithium.tally.ui.components.appContainer
+import io.github.cklithium.tally.ui.components.boxesText
+import io.github.cklithium.tally.ui.components.dayBudgetFor
+import io.github.cklithium.tally.ui.components.undo
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
@@ -101,6 +110,17 @@ fun RecipeScreen(id: String, onBack: () -> Unit, onEdit: () -> Unit, onOpenRecip
     val settings by c.settings.settings.collectAsStateWithLifecycle(AppSettings())
     var menu by remember { mutableStateOf(false) }
     var action by remember { mutableStateOf<Boolean?>(null) } // true = log, false = plan
+    val snackbar = remember { SnackbarHostState() }
+
+    // Cooked batches of this recipe: boxes left today.
+    val today = remember { LocalDate.now() }
+    val batches by remember(id) { c.diary.batchesForRange(today.minusDays(MacroMath.BATCH_DAYS - 1), today) }.collectAsStateWithLifecycle(emptyList())
+    val recentLogs by remember { c.diary.logForRange(today.minusDays(MacroMath.BATCH_DAYS - 1), today.plusDays(MacroMath.BATCH_DAYS - 1)) }.collectAsStateWithLifecycle(emptyList())
+    val boxesLeft = MacroMath.boxesLeft(
+        batches.filter { it.recipeId == id }.map { BatchInfo(it.recipeId, LocalDate.parse(it.date), it.portions.toDouble(), it.createdAt) },
+        recentLogs.filter { it.refId == id && it.portions != null }.map { LoggedPortion(id, LocalDate.parse(it.date), it.portions!!) },
+        today,
+    )[id]
 
     // Keep the screen on while a recipe is open (kitchen use).
     val view = LocalView.current
@@ -138,6 +158,7 @@ fun RecipeScreen(id: String, onBack: () -> Unit, onEdit: () -> Unit, onOpenRecip
                 },
             )
         },
+        snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             Surface(tonalElevation = 3.dp) {
                 Row(
@@ -155,7 +176,16 @@ fun RecipeScreen(id: String, onBack: () -> Unit, onEdit: () -> Unit, onOpenRecip
         },
     ) { padding ->
         if (r == null) return@Scaffold
-        RecipeBody(r, catalog, settings.effectiveTargets, Modifier.padding(padding))
+        RecipeBody(
+            r, catalog, settings.effectiveTargets, Modifier.padding(padding),
+            boxesLeft = boxesLeft,
+            onCooked = if (catalog.isBatch(r)) ({ portions ->
+                scope.launch {
+                    val b = c.diary.addBatch(r.id, today, portions)
+                    undo(snackbar, "Cooked ${r.name}: $portions boxes") { c.diary.deleteBatch(b.id) }
+                }
+            }) else null,
+        )
     }
 
     val mode = action
@@ -165,6 +195,7 @@ fun RecipeScreen(id: String, onBack: () -> Unit, onEdit: () -> Unit, onOpenRecip
             catalog = catalog,
             log = mode,
             slotName = settings::slotName,
+            settings = settings,
             onDismiss = { action = null },
             onConfirm = { date, slot, amount ->
                 scope.launch {
@@ -179,7 +210,7 @@ fun RecipeScreen(id: String, onBack: () -> Unit, onEdit: () -> Unit, onOpenRecip
 }
 
 @Composable
-private fun RecipeBody(r: Recipe, catalog: Catalog, targets: Macros, modifier: Modifier) {
+private fun RecipeBody(r: Recipe, catalog: Catalog, targets: Macros, modifier: Modifier, boxesLeft: Double?, onCooked: ((Int) -> Unit)?) {
     val perPortion = catalog.perPortion(r)
     var cooking by remember(r.id, r.portions) { mutableStateOf(r.portions.toDouble()) }
     val checked = remember(r.id) { mutableStateMapOf<Int, Boolean>() }
@@ -222,6 +253,25 @@ private fun RecipeBody(r: Recipe, catalog: Catalog, targets: Macros, modifier: M
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
+                val whole = perPortion * cooking
+                Text(
+                    "Whole batch: ${formatKcal(whole.kcal)} kcal · ${formatGrams(whole.protein)} g protein. Logging still counts one portion at a time.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (onCooked != null) {
+                Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(onClick = { onCooked(cooking.toInt().coerceAtLeast(1)) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text("Cooked batch (${cooking.toInt().coerceAtLeast(1)})")
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        boxesLeft?.let(::boxesText) ?: "Records the boxes so the add sheet can show how many are left.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (boxesLeft != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
         itemsIndexed(r.ingredients) { i, ing ->
@@ -310,11 +360,15 @@ private fun RecipeActionSheet(
     catalog: Catalog,
     log: Boolean,
     slotName: (Slot) -> String,
+    settings: AppSettings,
     onDismiss: () -> Unit,
     onConfirm: (LocalDate, Slot, Amount) -> Unit,
 ) {
+    val c = appContainer()
     var slot by remember { mutableStateOf(slotForTags(recipe.tags)) }
     var date by remember { mutableStateOf(LocalDate.now()) }
+    val day by remember(date) { c.diary.day(date) }.collectAsStateWithLifecycle(null)
+    val budget = day?.let { dayBudgetFor(it, catalog, settings, slot, if (log) AddMode.LOG else AddMode.PLAN) }
     var picking by remember { mutableStateOf(false) }
     val fmt = DateTimeFormatter.ofPattern("EEE d MMM", Locale.UK)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), contentWindowInsets = { sheetWindowInsets() }) {
@@ -341,6 +395,7 @@ private fun RecipeActionSheet(
                 onBack = null,
                 onAdd = { onConfirm(date, slot, it) },
                 onDone = null,
+                budget = budget,
                 modifier = Modifier.heightIn(min = 280.dp),
             )
         }
