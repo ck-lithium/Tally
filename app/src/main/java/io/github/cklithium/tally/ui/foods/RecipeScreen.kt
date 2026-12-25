@@ -89,6 +89,7 @@ import io.github.cklithium.tally.ui.components.Amount
 import io.github.cklithium.tally.ui.components.AmountPanel
 import io.github.cklithium.tally.ui.components.ShareBar
 import io.github.cklithium.tally.ui.components.appContainer
+import io.github.cklithium.tally.ui.components.boxesPlannedText
 import io.github.cklithium.tally.ui.components.boxesText
 import io.github.cklithium.tally.ui.components.dayBudgetFor
 import io.github.cklithium.tally.ui.components.undo
@@ -203,6 +204,9 @@ fun RecipeScreen(id: String, onBack: () -> Unit, onEdit: () -> Unit, onOpenRecip
                     if (mode) c.diary.addLog(date, slot, Kind.RECIPE, r.id, amount.grams, amount.portions, r.name, macros)
                     else c.diary.addPlan(date, slot, Kind.RECIPE, r.id, amount.portions, amount.grams)
                     action = null
+                    if (mode) return@launch
+                    val boxes = c.diary.planBoxes(date, slot, r.id, amount.portions, settings.batchDays, catalog)
+                    if (boxes.isNotEmpty()) undo(snackbar, boxesPlannedText(boxes)) { c.diary.replacePlans(boxes, emptyList()) }
                 }
             },
         )

@@ -35,6 +35,9 @@ class Catalog(foods: List<Food>, recipes: List<Recipe>) {
 
     fun isBatchRecipe(kind: Kind, refId: String?): Boolean = kind == Kind.RECIPE && recipes[refId]?.let(::isBatch) == true
 
+    /** Portions one batch of a recipe makes; null when it is not a batch recipe. */
+    fun batchPortions(recipeId: String): Int? = recipes[recipeId]?.takeIf(::isBatch)?.portions
+
     /** kcal per gram when eaten by weight: foods, and recipes by cooked (else raw) weight. */
     fun kcalPerGram(kind: Kind, refId: String?): Double? = when (kind) {
         Kind.FOOD -> foods[refId]?.per100g?.kcal?.div(100.0)

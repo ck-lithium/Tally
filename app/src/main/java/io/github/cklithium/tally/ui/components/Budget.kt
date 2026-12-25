@@ -29,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.cklithium.tally.data.Catalog
 import io.github.cklithium.tally.data.DayData
+import io.github.cklithium.tally.data.db.PlanItem
 import io.github.cklithium.tally.data.settings.AppSettings
 import io.github.cklithium.tally.domain.DayBudget
 import io.github.cklithium.tally.domain.FitStatus
@@ -44,6 +45,9 @@ import io.github.cklithium.tally.domain.formatNumber
 import io.github.cklithium.tally.domain.formatPortions
 import io.github.cklithium.tally.domain.formatPortionsOf
 import io.github.cklithium.tally.domain.formatQuarters
+import java.time.LocalDate
+import java.time.format.TextStyle
+import java.util.Locale
 import kotlin.math.abs
 
 // -------------------------------------------------------------------------------------------------
@@ -291,3 +295,9 @@ fun ImpactPreview(budget: DayBudget, cost: Macros, status: FitStatus, hint: Amou
 
 /** "2 boxes left", "1½ boxes left". */
 fun boxesText(left: Double): String = "${formatQuarters(left)} ${if (left <= 1.0) "box" else "boxes"} left"
+
+/** "Also planned 2 batch boxes on Tue and Wed" */
+fun boxesPlannedText(boxes: List<PlanItem>): String {
+    val days = boxes.map { LocalDate.parse(it.date) }.distinct().sorted().map { it.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.UK) }
+    return "Also planned ${boxes.size} batch ${if (boxes.size == 1) "box" else "boxes"} on ${joinNames(days)}"
+}

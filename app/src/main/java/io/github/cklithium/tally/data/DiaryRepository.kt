@@ -6,8 +6,11 @@ import io.github.cklithium.tally.data.db.LogEntry
 import io.github.cklithium.tally.data.db.PlanItem
 import io.github.cklithium.tally.data.db.TallyDatabase
 import io.github.cklithium.tally.data.db.WeekTemplate
+import io.github.cklithium.tally.domain.BatchPlanner
+import io.github.cklithium.tally.domain.DayMeal
 import io.github.cklithium.tally.domain.Kind
 import io.github.cklithium.tally.domain.Macros
+import io.github.cklithium.tally.domain.MealOption
 import io.github.cklithium.tally.domain.Slot
 import io.github.cklithium.tally.domain.TemplateItem
 import kotlinx.coroutines.flow.Flow
@@ -18,6 +21,11 @@ import java.util.UUID
 
 /** One day's log and plan. */
 data class DayData(val date: LocalDate, val log: List<LogEntry>, val plan: List<PlanItem>)
+
+fun PlanItem.toDayMeal(ticked: Boolean) =
+    DayMeal(id, LocalDate.parse(date), slot, refId.takeIf { kind == Kind.RECIPE }, portions, fixed = pinned || ticked)
+
+fun LogEntry.toDayMeal() = DayMeal(id, LocalDate.parse(date), slot, refId.takeIf { kind == Kind.RECIPE }, portions, fixed = true)
 
 /** Food log, meal plan and cooked batches. */
 class DiaryRepository(private val db: TallyDatabase) {
@@ -80,6 +88,20 @@ class DiaryRepository(private val db: TallyDatabase) {
         plan.upsert(
             PlanItem(UUID.randomUUID().toString(), date.toString(), slot, kind, refId, portions, grams, System.currentTimeMillis())
         )
+
+    /**
+     * After planning a recipe by hand: on a batch-cooking day, plan its boxes for the later ones as
+     * "Suggest a day" does. Returns the boxes added, for Undo.
+     */
+    suspend fun planBoxes(date: LocalDate, slot: Slot, recipeId: String, portions: Double?, batchDays: Set<DayOfWeek>, catalog: Catalog): List<PlanItem> =
+        db.withTransaction {
+            val days = BatchPlanner.laterDays(date, batchDays)
+            if (portions == null || days.isEmpty()) return@withTransaction emptyList()
+            val taken = planRange(days.first(), days.last()).map { it.toDayMeal(false) } + logRange(days.first(), days.last()).map { it.toDayMeal() }
+            BatchPlanner.boxes(date, listOf(slot to MealOption(recipeId, portions, Macros.ZERO)), batchDays, taken, catalog::batchPortions)
+                .map { newPlanItem(it.date, it.slot, Kind.RECIPE, recipeId, portions, null) }
+                .also { if (it.isNotEmpty()) plan.upsertAll(it) }
+        }
 
     suspend fun deletePlan(id: String) = plan.delete(id)
     suspend fun restorePlan(item: PlanItem) = plan.upsert(item)

@@ -8,6 +8,7 @@ import io.github.cklithium.tally.data.FoodDataUpdater
 import io.github.cklithium.tally.data.FoodRepository
 import io.github.cklithium.tally.data.PhotoStore
 import io.github.cklithium.tally.data.SeedRepository
+import io.github.cklithium.tally.data.ShoppingRepository
 import io.github.cklithium.tally.data.WeighInRepository
 import io.github.cklithium.tally.data.db.TallyDatabase
 import io.github.cklithium.tally.data.settings.SettingsRepository
@@ -27,6 +28,7 @@ class AppContainer(context: Context) {
     val settings: SettingsRepository by lazy { SettingsRepository(appContext.settingsDataStore) }
     val foods: FoodRepository by lazy { FoodRepository(db, scope) }
     val diary: DiaryRepository by lazy { DiaryRepository(db) }
+    val shopping: ShoppingRepository by lazy { ShoppingRepository(db) }
     val photos: PhotoStore by lazy { PhotoStore(appContext) }
     val weighIns: WeighInRepository by lazy { WeighInRepository(db, photos) }
     val seeds: SeedRepository by lazy { SeedRepository(appContext, db, settings) }

@@ -6,6 +6,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Upsert
+import io.github.cklithium.tally.domain.Kind
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -198,4 +199,39 @@ interface BatchDao {
 
     @Query("DELETE FROM batch_cooks")
     suspend fun deleteAll()
+}
+
+@Dao
+interface ShoppingDao {
+    @Query("SELECT * FROM shopping_picks")
+    fun observePicks(): Flow<List<ShoppingPick>>
+
+    @Query("SELECT * FROM shopping_bought")
+    fun observeBought(): Flow<List<ShoppingBought>>
+
+    @Query("SELECT * FROM shopping_picks WHERE kind = :kind AND refId = :refId")
+    suspend fun getPick(kind: Kind, refId: String): ShoppingPick?
+
+    @Upsert suspend fun upsertPick(p: ShoppingPick)
+    @Upsert suspend fun upsertPicks(p: List<ShoppingPick>)
+    @Upsert suspend fun upsertBought(b: ShoppingBought)
+    @Upsert suspend fun upsertAllBought(b: List<ShoppingBought>)
+
+    @Query("DELETE FROM shopping_picks WHERE kind = :kind AND refId = :refId")
+    suspend fun deletePick(kind: Kind, refId: String)
+
+    @Query("DELETE FROM shopping_bought WHERE foodId = :foodId")
+    suspend fun deleteBought(foodId: String)
+
+    @Query("SELECT * FROM shopping_picks")
+    suspend fun getPicks(): List<ShoppingPick>
+
+    @Query("SELECT * FROM shopping_bought")
+    suspend fun getBought(): List<ShoppingBought>
+
+    @Query("DELETE FROM shopping_picks")
+    suspend fun deleteAllPicks()
+
+    @Query("DELETE FROM shopping_bought")
+    suspend fun deleteAllBought()
 }

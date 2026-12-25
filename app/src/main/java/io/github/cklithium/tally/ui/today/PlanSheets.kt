@@ -140,20 +140,22 @@ fun SuggestSheet(
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 r.days.isEmpty() -> Text(
-                    "No combination of your recipes lands this day within range with enough protein. " +
+                    "No combination of your recipes comes near this day's targets. " +
                         "Tag more recipes breakfast, lunch, dinner, snack or dessert, or unpin a meal.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 else -> {
                     Text(
-                        (if (replan) "Keeps what you ate and pinned meals. " else "Keeps what you ate and planned. ") +
+                        (if (r.days.first().miss.isEmpty()) "" else "Nothing lands this day within range with enough protein. These days come closest. ") +
+                            (if (replan) "Keeps what you ate and pinned meals. " else "Keeps what you ate and planned. ") +
+                            (if (r.laterBoxes.isEmpty()) "" else "Boxes of a replaced batch on later days go too. ") +
                             "Tap a day to plan it.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     DayPlanner.page(r.days.map { it.suggestion }, page).forEach { sug ->
                         val day = r.days.first { it.suggestion == sug }
-                        SuggestionCard(day) { onApply(day, r.replaced) }
+                        SuggestionCard(day) { onApply(day, r.replaced + r.laterBoxes) }
                     }
                     if (r.days.size > 3) {
                         val pages = (r.days.size + 2) / 3
@@ -185,6 +187,13 @@ private fun SuggestionCard(day: SuggestedDay, onClick: () -> Unit) {
                 }
             }
             Text(totals, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 8.dp))
+            if (day.miss.isNotEmpty()) {
+                Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.WarningAmber, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error)
+                    Spacer(Modifier.width(4.dp))
+                    Text(day.miss, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+            }
         }
     }
 }

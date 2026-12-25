@@ -86,6 +86,24 @@ data class BatchCook(
     @ColumnInfo(defaultValue = "0") val createdAt: Long = 0,
 )
 
+/** A dish (cooked [count] times) or a single food on the shopping list since [addedOn]. */
+@Serializable
+@Entity(tableName = "shopping_picks", primaryKeys = ["kind", "refId"])
+data class ShoppingPick(
+    val kind: Kind,
+    val refId: String,
+    val count: Int,
+    val addedOn: String, // YYYY-MM-DD
+)
+
+/** A food ticked off the shopping list, with the grams needed at that moment (0 for a food without an amount). */
+@Serializable
+@Entity(tableName = "shopping_bought")
+data class ShoppingBought(
+    @PrimaryKey val foodId: String,
+    val grams: Double,
+)
+
 @Serializable
 @Entity(tableName = "week_templates")
 data class WeekTemplate(

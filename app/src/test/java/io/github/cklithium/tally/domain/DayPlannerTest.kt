@@ -69,6 +69,27 @@ class DayPlannerTest {
         assertTrue(withRecent.meals.any { it.second.recipeId == other })
     }
 
+    @Test fun `a shopped dish is preferred, but never at the cost of the range`() {
+        val base = DayPlanner.suggest(DayPlanInput(target, tol, Macros.ZERO, all, options)).first()
+        val other = listOf("oats", "scramble", "shake").last { id -> base.meals.none { it.second.recipeId == id } }
+        val result = DayPlanner.suggest(DayPlanInput(target, tol, Macros.ZERO, all, options, shopped = setOf(other)))
+        assertTrue(result.first().meals.any { it.second.recipeId == other })
+        result.forEach { assertTrue(valid(it)) }
+    }
+
+    @Test fun `when nothing is valid the closest days say how they miss`() {
+        val input = DayPlanInput(target, tol, Macros(2200.0, 150.0), setOf(Slot.DINNER), options)
+        assertEquals(emptyList<DaySuggestion>(), DayPlanner.suggest(input))
+        val closest = DayPlanner.closest(input)
+        assertEquals("pizza", closest.first().meals.single().second.recipeId)
+        assertEquals("+290 kcal over target", DayPlanner.missText(closest.first().total, target, tol))
+        assertTrue(closest.size in 3..DayPlanner.MAX_CLOSEST)
+        // A day already far over has nothing close, and too little food says so too.
+        assertEquals(emptyList<DaySuggestion>(), DayPlanner.closest(input.copy(fixed = Macros(4000.0, 200.0))))
+        assertEquals("1,300 kcal under target · protein below target", DayPlanner.missText(Macros(1000.0, 90.0), target, tol))
+        assertEquals("", DayPlanner.missText(Macros(2415.0, 170.0), target, tol))
+    }
+
     @Test fun `nothing valid gives no suggestions`() {
         val tiny = options.mapValues { (_, list) -> list.map { it.copy(macros = Macros(100.0, 10.0)) } }
         assertEquals(emptyList<DaySuggestion>(), DayPlanner.suggest(DayPlanInput(target, tol, Macros.ZERO, all, tiny)))

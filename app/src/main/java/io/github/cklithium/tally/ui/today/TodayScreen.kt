@@ -85,6 +85,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.cklithium.tally.data.db.LogEntry
+import io.github.cklithium.tally.data.db.PlanItem
 import io.github.cklithium.tally.domain.Kind
 import io.github.cklithium.tally.domain.Slot
 import io.github.cklithium.tally.domain.defaultSlotFor
@@ -100,6 +101,7 @@ import io.github.cklithium.tally.ui.components.Guidance
 import io.github.cklithium.tally.ui.components.MacroBar
 import io.github.cklithium.tally.ui.components.PlannedDayBar
 import io.github.cklithium.tally.ui.components.QuickAddDialog
+import io.github.cklithium.tally.ui.components.boxesPlannedText
 import io.github.cklithium.tally.ui.components.tallyViewModel
 import io.github.cklithium.tally.ui.components.undo
 import kotlinx.coroutines.coroutineScope
@@ -139,6 +141,15 @@ fun TodayScreen(openRecipe: (String) -> Unit) {
     var showFixes by remember { mutableStateOf(false) }
     var suggest by remember { mutableStateOf<Boolean?>(null) } // true = replan, false = fill empty slots
     var preview by remember { mutableStateOf<TemplatePreview?>(null) }
+
+    // Boxes planned while the plan sheet covers the snackbar: offered for Undo when it closes.
+    var newBoxes by remember { mutableStateOf<List<PlanItem>>(emptyList()) }
+    LaunchedEffect(sheet, newBoxes) {
+        if (sheet != null || newBoxes.isEmpty()) return@LaunchedEffect
+        val boxes = newBoxes
+        scope.launch { undo(snackbar, boxesPlannedText(boxes)) { vm.removePlans(boxes) } }
+        newBoxes = emptyList()
+    }
 
     fun message(text: String) = scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(text) }
 
@@ -286,7 +297,7 @@ fun TodayScreen(openRecipe: (String) -> Unit) {
                         undo(snackbar, "Swapped ${swapping.name}") { vm.restorePlan(old) }
                     }
                     req.mode == AddMode.LOG -> vm.add(slot, kind, refId, amount)
-                    else -> vm.plan(slot, kind, refId, amount)
+                    else -> scope.launch { newBoxes = newBoxes + vm.plan(slot, kind, refId, amount) }
                 }
             },
             onQuickAdd = if (req.mode == AddMode.LOG) ({ slot, label, macros -> vm.quickAdd(slot, label, macros) }) else null,
@@ -319,7 +330,8 @@ fun TodayScreen(openRecipe: (String) -> Unit) {
                 suggest = null
                 scope.launch {
                     val undoIt = vm.applySuggestion(day, replaced)
-                    undo(snackbar, "Planned the day") { undoIt() }
+                    val boxes = day.boxes.size
+                    undo(snackbar, if (boxes == 0) "Planned the day" else "Planned the day and $boxes batch ${if (boxes == 1) "box" else "boxes"}") { undoIt() }
                 }
             },
             onDismiss = { suggest = null },

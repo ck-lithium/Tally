@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import io.github.cklithium.tally.domain.MacroMath
 import io.github.cklithium.tally.domain.Macros
 import io.github.cklithium.tally.domain.Slot
@@ -14,6 +15,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
+import java.time.DayOfWeek
 
 @Serializable
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
@@ -36,6 +38,8 @@ data class AppSettings(
     val reservePlans: Boolean = true,
     /** The add sheet's "Fits only" filter, remembered between uses. */
     val fitsOnly: Boolean = false,
+    /** Days that share cooked batches: "Suggest a day" plans a batch lunch or dinner on the later ones too. */
+    val batchDays: Set<DayOfWeek> = emptySet(),
 ) {
     /** Targets with carbs filled from kcal left after protein and fat, when that option is on. */
     val effectiveTargets: Macros
@@ -76,6 +80,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
             dimOver = p[DIM_OVER] ?: true,
             reservePlans = p[RESERVE_PLANS] ?: true,
             fitsOnly = p[FITS_ONLY] ?: false,
+            batchDays = p[BATCH_DAYS].orEmpty().mapNotNull { runCatching { DayOfWeek.valueOf(it) }.getOrNull() }.toSet(),
         )
     }
 
@@ -98,6 +103,10 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
     suspend fun setDimOver(on: Boolean) = store.edit { it[DIM_OVER] = on }
     suspend fun setReservePlans(on: Boolean) = store.edit { it[RESERVE_PLANS] = on }
     suspend fun setFitsOnly(on: Boolean) = store.edit { it[FITS_ONLY] = on }
+    suspend fun setBatchDay(day: DayOfWeek, on: Boolean) = store.edit {
+        val days = it[BATCH_DAYS].orEmpty()
+        it[BATCH_DAYS] = if (on) days + day.name else days - day.name
+    }
 
     /** Restores user-facing settings from a backup; keeps data-version bookkeeping of this install. */
     suspend fun restore(s: AppSettings) = store.edit {
@@ -109,6 +118,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         it[DIM_OVER] = s.dimOver
         it[RESERVE_PLANS] = s.reservePlans
         it[FITS_ONLY] = s.fitsOnly
+        it[BATCH_DAYS] = s.batchDays.map { d -> d.name }.toSet()
     }
 
     private companion object {
@@ -126,6 +136,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         val DIM_OVER = booleanPreferencesKey("dim_over")
         val RESERVE_PLANS = booleanPreferencesKey("reserve_plans")
         val FITS_ONLY = booleanPreferencesKey("fits_only")
+        val BATCH_DAYS = stringSetPreferencesKey("batch_days")
         fun slotKey(s: Slot) = stringPreferencesKey("slot_name_${s.name}")
     }
 }

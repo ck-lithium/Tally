@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,6 +22,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -61,10 +63,12 @@ import io.github.cklithium.tally.ui.components.NumberField
 import io.github.cklithium.tally.ui.components.appContainer
 import io.github.cklithium.tally.ui.components.toFieldText
 import kotlinx.coroutines.launch
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 
@@ -114,6 +118,9 @@ fun SettingsScreen() {
                 onDim = { scope.launch { c.settings.setDimOver(it) } },
                 onReserve = { scope.launch { c.settings.setReservePlans(it) } },
             )
+
+            Section("Batch cooking")
+            BatchDaysPicker(settings.batchDays) { day, on -> scope.launch { c.settings.setBatchDay(day, on) } }
 
             Section("Meal names")
             Slot.entries.forEach { slot ->
@@ -300,6 +307,23 @@ private fun BudgetSettings(settings: AppSettings, onTolerance: (Double?) -> Unit
     )
     SwitchRow("Dim items that don't fit", settings.dimOver, onDim)
     SwitchRow("Count planned meals as reserved", settings.reservePlans, onReserve)
+}
+
+@Composable
+private fun BatchDaysPicker(selected: Set<DayOfWeek>, onToggle: (DayOfWeek, Boolean) -> Unit) {
+    Text(
+        "Pick the days that share cooked batches. When a batch recipe is planned or suggested for lunch or dinner on one of them, " +
+            "its boxes are planned for the same meal on the next picked days, up to ${MacroMath.BATCH_DAYS - 1} days later. " +
+            "On other days a batch recipe is planned for that day only.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        DayOfWeek.entries.forEach { day ->
+            val on = day in selected
+            FilterChip(on, { onToggle(day, !on) }, { Text(day.getDisplayName(TextStyle.SHORT, Locale.UK)) }, Modifier.heightIn(min = 48.dp))
+        }
+    }
 }
 
 @Composable

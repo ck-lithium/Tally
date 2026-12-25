@@ -13,6 +13,10 @@ see kcal and protein left, cook from recipes with live macros, and track a weekl
   Options that don't fit are dimmed but still one tap away, with a smaller portion that fits when there is one.
   Batch recipes always count one box. An over-target plan offers one-tap fixes, and **Suggest a day** builds a
   balanced day from your recipes.
+- **Batch-cooking days:** pick them in Settings, and a batch lunch or dinner planned or suggested on one of them is also
+  planned for the same meal on the next ones, as long as its boxes last. On other days it is a single portion.
+- **Shopping:** pick dishes and single foods, and their ingredients add up to one list to tick off. **Suggest a day**
+  prefers the dishes you shopped for.
 - **Progress:** weigh-ins with optional tape measurements and photos, a chart with photo thumbnails.
 - **Private:** no account, no analytics, no ads, no Google Play services. Data stays on the phone.
   The only network use is the optional **Update food data** button in Settings.

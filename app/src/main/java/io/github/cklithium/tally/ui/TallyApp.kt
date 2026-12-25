@@ -12,10 +12,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.filled.ShowChart
 import androidx.compose.material.icons.filled.Today
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material.icons.outlined.ShowChart
 import androidx.compose.material.icons.outlined.Today
 import androidx.compose.material3.Icon
@@ -42,6 +44,7 @@ import io.github.cklithium.tally.ui.foods.RecipeEditorScreen
 import io.github.cklithium.tally.ui.foods.RecipeScreen
 import io.github.cklithium.tally.ui.progress.ProgressScreen
 import io.github.cklithium.tally.ui.settings.SettingsScreen
+import io.github.cklithium.tally.ui.shopping.ShoppingScreen
 import io.github.cklithium.tally.ui.today.TodayScreen
 import kotlin.reflect.KClass
 
@@ -51,6 +54,7 @@ private val tabs = listOf(
     Tab(TodayRoute, TodayRoute::class, "Today", Icons.Outlined.Today, Icons.Filled.Today),
     Tab(ProgressRoute, ProgressRoute::class, "Progress", Icons.Outlined.ShowChart, Icons.Filled.ShowChart),
     Tab(FoodsRoute, FoodsRoute::class, "Foods", Icons.Outlined.MenuBook, Icons.Filled.MenuBook),
+    Tab(ShoppingRoute, ShoppingRoute::class, "Shopping", Icons.Outlined.ShoppingCart, Icons.Filled.ShoppingCart),
     Tab(SettingsRoute, SettingsRoute::class, "Settings", Icons.Outlined.Settings, Icons.Filled.Settings),
 )
 
@@ -102,6 +106,7 @@ fun TallyApp(@Suppress("UNUSED_PARAMETER") container: AppContainer) {
                         newRecipe = { nav.navigate(RecipeEditRoute(null)) },
                     )
                 }
+                composable<ShoppingRoute> { ShoppingScreen() }
                 composable<SettingsRoute> { SettingsScreen() }
                 composable<FoodEditRoute> { FoodEditorScreen(id = it.toRoute<FoodEditRoute>().id, onDone = { nav.popBackStack() }) }
                 composable<RecipeRoute> {

@@ -8,6 +8,8 @@ import io.github.cklithium.tally.data.db.Food
 import io.github.cklithium.tally.data.db.LogEntry
 import io.github.cklithium.tally.data.db.PlanItem
 import io.github.cklithium.tally.data.db.Recipe
+import io.github.cklithium.tally.data.db.ShoppingBought
+import io.github.cklithium.tally.data.db.ShoppingPick
 import io.github.cklithium.tally.data.db.TallyDatabase
 import io.github.cklithium.tally.data.db.WeekTemplate
 import io.github.cklithium.tally.data.db.WeighIn
@@ -34,6 +36,8 @@ data class BackupData(
     val templates: List<WeekTemplate>,
     val weighIns: List<WeighIn>,
     val batches: List<BatchCook> = emptyList(), // absent in backups made before 0.2.0
+    val shoppingPicks: List<ShoppingPick> = emptyList(), // absent, like the next one, up to 0.2.0
+    val shoppingBought: List<ShoppingBought> = emptyList(),
 )
 
 /** One .zip with data.json and photos/, written and read through the Storage Access Framework. */
@@ -54,6 +58,7 @@ class BackupManager(
                 foods = db.foods().getAll(), recipes = db.recipes().getAll(), log = db.log().getAll(),
                 plan = db.plan().getAll(), templates = db.templates().getAll(), weighIns = db.weighIns().getAll(),
                 batches = db.batches().getAll(),
+                shoppingPicks = db.shopping().getPicks(), shoppingBought = db.shopping().getBought(),
             )
         }
         val photoNames = data.weighIns.flatMap { listOfNotNull(it.photoFile, it.thumbFile) }.filter { photos.file(it).exists() }
@@ -96,10 +101,12 @@ class BackupManager(
             db.withTransaction {
                 db.log().deleteAll(); db.plan().deleteAll(); db.templates().deleteAll()
                 db.weighIns().deleteAll(); db.recipes().deleteAll(); db.foods().deleteAll(); db.batches().deleteAll()
+                db.shopping().deleteAllPicks(); db.shopping().deleteAllBought()
                 db.foods().upsertAll(d.foods); db.recipes().upsertAll(d.recipes)
                 db.log().upsertAll(d.log); db.plan().upsertAll(d.plan)
                 db.templates().upsertAll(d.templates); db.weighIns().upsertAll(d.weighIns)
                 db.batches().upsertAll(d.batches)
+                db.shopping().upsertPicks(d.shoppingPicks); db.shopping().upsertAllBought(d.shoppingBought)
             }
             photos.dir.listFiles()?.forEach { it.delete() }
             staging.listFiles()?.forEach { it.copyTo(photos.file(it.name), overwrite = true) }

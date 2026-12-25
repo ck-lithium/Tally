@@ -2,13 +2,16 @@ package io.github.cklithium.tally.data
 
 import io.github.cklithium.tally.data.db.LogEntry
 import io.github.cklithium.tally.data.db.PlanItem
+import io.github.cklithium.tally.data.db.ShoppingPick
 import io.github.cklithium.tally.data.seed.SeedData
 import io.github.cklithium.tally.data.settings.AppSettings
+import io.github.cklithium.tally.domain.BatchPlanner
 import io.github.cklithium.tally.domain.DayPlanInput
 import io.github.cklithium.tally.domain.DayPlanner
 import io.github.cklithium.tally.domain.FitStatus
 import io.github.cklithium.tally.domain.FixAlternative
 import io.github.cklithium.tally.domain.FixItem
+import io.github.cklithium.tally.domain.FoodGroup
 import io.github.cklithium.tally.domain.Kind
 import io.github.cklithium.tally.domain.MacroMath
 import io.github.cklithium.tally.domain.Macros
@@ -24,11 +27,13 @@ import io.github.cklithium.tally.ui.components.dayBudgetFor
 import io.github.cklithium.tally.ui.components.defaultAmount
 import io.github.cklithium.tally.ui.components.hintText
 import io.github.cklithium.tally.ui.components.plannedDayTotal
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.DayOfWeek
 import java.time.LocalDate
 
 /** The change request's acceptance checks against the bundled foods and recipes (2,300 kcal / 180 g, tolerance 115). */
@@ -125,6 +130,42 @@ class FitsMyDaySeedTest {
             assertTrue("${it.total.protein}", it.total.protein >= 170.0)
         }
         days.forEach { assertTrue(it.total.kcal in 2150.0..2415.0 && it.total.protein >= 170.0) }
+    }
+
+    @Test fun `with Monday to Wednesday picked, a batch lunch suggested on Monday covers all three, on Thursday only itself`() {
+        val options = Slot.entries.associateWith { slot ->
+            cat.recipes.values.filter { slot in slotsForTags(it.tags) }.map { MealOption(it.id, 1.0, cat.perPortion(it)) }
+        }
+        val day = DayPlanner.suggest(DayPlanInput(settings.effectiveTargets, settings.tolerance, Macros.ZERO, Slot.entries.toSet(), options))
+            .first { d -> d.meals.any { it.first == Slot.LUNCH && it.second.recipeId == "chicken-burrito-bowls" } }
+        val picked = setOf(DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY)
+        val monday = LocalDate.of(2026, 12, 14)
+        fun boxes(on: LocalDate) = BatchPlanner.boxes(on, day.meals, picked, emptyList()) { id -> cat.recipes[id]?.takeIf(cat::isBatch)?.portions }
+        assertEquals(listOf(monday.plusDays(1), monday.plusDays(2)), boxes(monday).map { it.date })
+        assertTrue(boxes(monday).all { it.slot == Slot.LUNCH && it.meal.recipeId == "chicken-burrito-bowls" && it.meal.portions == 1.0 })
+        assertTrue(boxes(monday.plusDays(3)).isEmpty())
+    }
+
+    @Test fun `batch-cooking days survive a backup and are empty in older ones`() {
+        val picked = settings.copy(batchDays = setOf(DayOfWeek.MONDAY, DayOfWeek.SUNDAY))
+        assertEquals(picked, Json.decodeFromString<AppSettings>(Json.encodeToString(picked)))
+        assertTrue(Json.decodeFromString<AppSettings>("{}").batchDays.isEmpty())
+    }
+
+    @Test fun `every bundled category has a shopping group`() {
+        fun group(id: String) = FoodGroup.of(cat.foods.getValue(id).category)
+        assertEquals(FoodGroup.PROTEINS, group("egg-whole"))
+        assertEquals(FoodGroup.PROTEINS, group("whey-protein-powder"))
+        assertEquals(FoodGroup.FRUIT_VEG, group("spinach"))
+        assertEquals(setOf("Sauces", "Sweet", "Other"), cat.foods.values.filter { FoodGroup.of(it.category) == FoodGroup.OTHER }.map { it.category }.toSet())
+    }
+
+    @Test fun `a backup made before the shopping list still reads`() {
+        val new = BackupData(exportedAt = 0, settings = settings, foods = emptyList(), recipes = emptyList(), log = emptyList(), plan = emptyList(),
+            templates = emptyList(), weighIns = emptyList(), shoppingPicks = listOf(ShoppingPick(Kind.RECIPE, "egg-muffins", 2, "2026-12-19")))
+        assertEquals(new, Json.decodeFromString<BackupData>(Json.encodeToString(new)))
+        val old = """{"exportedAt":0,"settings":{},"foods":[],"recipes":[],"log":[],"plan":[],"templates":[],"weighIns":[]}"""
+        assertTrue(Json.decodeFromString<BackupData>(old).shoppingPicks.isEmpty())
     }
 
     @Test fun `fix it offers at most 3 fixes on an over day, each within range`() {
